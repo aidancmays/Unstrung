@@ -1,0 +1,38 @@
+# Unstrung
+
+A procedural rig for characters made of separate floating parts: a body, a head, two hands and two feet, with nothing
+joining them. No bones, no animation clips.
+
+## Use
+
+1. Put `LimbRig` on the character's root (its origin on the ground, +Z forward).
+2. Give it the six parts (they can be children of the root; the rig places them in world space every frame) and,
+   optionally, an `Aim` (eyes or camera) for the head to follow.
+3. Make a `StancePose` asset per stance (Create > Unstrung > Stance Pose) and set `LimbRig.Stance` when the stance
+   changes. The rig eases between them at the new stance's Blend Speed.
+
+What it does each frame:
+
+- **Feet** plant on the ground (a raycast against Ground Mask) and step, one of the pair at a time, once their rest
+  place has moved more than Step Distance away. Steps land a little ahead when moving. Standing still, small
+  leftovers shuffle back into place. In the air the feet dangle under the body.
+- **Hands** float at rest and swing with the stride. A pose with Hands On Ground 1 plants them and steps them like
+  feet (crawling). `ViewHands` (0..1) floats them in front of the aim instead, for a first-person view.
+  `SetHandGoal(side, transform)` or `SetHandGoal(side, position, rotation)` sends a hand to a grip (a weapon's handle,
+  something carried); `ClearHandGoal(side)` lets it go.
+- **Body** bobs and leans into its movement, takes the pose's height, pitch (90 lies it flat) and scale.
+- **Head** floats at the pose's head offset and turns part way (Aim Follow) toward the aim.
+- `Eye` reports where the pose puts the eyes, so a first-person camera can follow the stance.
+
+Teleports (moving further than Snap Distance in a frame) put everything straight back in place; `Snap()` does it on
+demand.
+
+## Networking
+
+The rig only reads the root's movement, the aim and the stance, so in a networked game sync those (a transform and
+one small stance value) and let every machine run the rig locally.
+
+## Pure maths
+
+`LimbMath` (step arcs, which foot steps, lead, stride phase, aim pitch/yaw, reach clamping) and `PoseData.Lerp` are
+free of scene state and covered by the EditMode tests.

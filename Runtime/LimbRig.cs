@@ -1,0 +1,414 @@
+using UnityEngine;
+
+namespace Unstrung
+{
+    /// <summary>
+    /// Moves a character made of separate floating parts: a body, a head, two hands and two feet, with nothing joining
+    /// them. Put it on the character's root (on the ground, +Z forward) and give it the six parts; they can be children of
+    /// the root, the rig places them in world space every frame.
+    /// <list type="bullet">
+    /// <item>The current <see cref="Stance"/> (a <see cref="StancePose"/>) is eased into, so stances blend smoothly.</item>
+    /// <item>Feet plant on the ground (raycast) and step, one at a time, once their rest place has moved too far away.</item>
+    /// <item>Hands float at rest and swing with the stride, or plant and step like feet when the pose puts them on the
+    /// ground (crawling). <see cref="ViewHands"/> moves them in front of the aim instead (a first-person view).
+    /// <see cref="SetHandGoal(int, Transform)"/> sends a hand to a grip (a weapon, something carried).</item>
+    /// <item>The body bobs and leans into its movement; the head follows the aim.</item>
+    /// </list>
+    /// It reads only the root's movement and the aim, so every machine in a networked game can run it locally from the
+    /// stance and the transforms it already syncs.
+    /// </summary>
+    [DefaultExecutionOrder(500)]
+    [DisallowMultipleComponent]
+    public class LimbRig : MonoBehaviour
+    {
+        public const int Left = -1;
+        public const int Right = 1;
+
+        [Header("Parts")]
+        [SerializeField] Transform body;
+        [SerializeField] Transform head;
+        [SerializeField] Transform leftHand;
+        [SerializeField] Transform rightHand;
+        [SerializeField] Transform leftFoot;
+        [SerializeField] Transform rightFoot;
+        [Tooltip("Optional. Where the character looks (eyes, camera); the head turns after it.")]
+        [SerializeField] Transform aim;
+
+        [Header("Stance")]
+        [SerializeField] StancePose stance;
+
+        [Header("Ground")]
+        [Tooltip("What feet (and crawling hands) stand on.")]
+        [SerializeField] LayerMask groundMask = Physics.DefaultRaycastLayers;
+        [Tooltip("How far above and below its rest place a foot looks for ground.")]
+        [Min(0.05f)] [SerializeField] float groundProbe = 0.7f;
+
+        [Header("Motion")]
+        [Tooltip("Speed (m/s) at which the stride (bob, hand swing) is at its fullest.")]
+        [Min(0.1f)] [SerializeField] float fullStrideSpeed = 4f;
+        [Tooltip("How quickly the body and head follow their targets.")]
+        [Min(1f)] [SerializeField] float bodyFollow = 14f;
+        [Min(1f)] [SerializeField] float headFollow = 18f;
+        [Tooltip("How quickly free hands follow their rest places.")]
+        [Min(1f)] [SerializeField] float handFollow = 16f;
+        [Tooltip("How quickly a hand moves onto (or off) a goal.")]
+        [Min(1f)] [SerializeField] float goalBlend = 14f;
+        [Tooltip("Standing still, a foot this far from its rest place shuffles back after Settle Delay seconds.")]
+        [Min(0f)] [SerializeField] float settleDistance = 0.06f;
+        [Min(0f)] [SerializeField] float settleDelay = 0.15f;
+        [Tooltip("Moving further than this in one frame (a teleport) puts every part straight back in place.")]
+        [Min(0.1f)] [SerializeField] float snapDistance = 2.5f;
+        [Tooltip("Furthest (degrees) the head turns away from the body to follow the aim.")]
+        [Range(0f, 180f)] [SerializeField] float maxHeadYaw = 70f;
+        [Tooltip("Furthest a hand on a goal reaches from the body.")]
+        [Min(0f)] [SerializeField] float maxReach = 1.2f;
+
+        [Header("View Hands")]
+        [Tooltip("The right hand's place in front of the aim while View Hands is on (the left mirrors it).")]
+        [SerializeField] Vector3 viewHand = new Vector3(0.24f, -0.3f, 0.42f);
+
+        struct Limb
+        {
+            public Transform part;
+            public int side;
+            public Vector3 planted;
+            public Quaternion rotation;
+            public Vector3 from, to;
+            public Quaternion fromRotation;
+            public float t;
+            public bool stepping;
+            public bool grounded;
+        }
+
+        struct Goal
+        {
+            public Transform target;
+            public Vector3 position;
+            public Quaternion rotation;
+            public bool active;
+            public float weight;
+        }
+
+        readonly Limb[] feet = new Limb[2];
+        readonly Limb[] paws = new Limb[2];
+        readonly Goal[] goals = new Goal[2];
+        readonly Vector3[] freeHands = new Vector3[2];
+        readonly Quaternion[] freeHandRotations = new Quaternion[2];
+        static readonly RaycastHit[] hits = new RaycastHit[8];
+
+        PoseData current;
+        bool hasCurrent;
+        Vector3 bodyBaseScale = Vector3.one;
+        Vector3 lastRoot;
+        Vector3 velocity;
+        float phase;
+        float idleTime;
+        float viewHands;
+        bool initialised;
+
+        public Transform Body => body;
+        public Transform Head => head;
+        public Transform LeftHand => leftHand;
+        public Transform RightHand => rightHand;
+        public Transform LeftFoot => leftFoot;
+        public Transform RightFoot => rightFoot;
+
+        /// <summary>Where the character looks; the head follows it. Null = straight ahead of the root.</summary>
+        public Transform Aim
+        {
+            get => aim;
+            set => aim = value;
+        }
+
+        /// <summary>The stance the rig eases into. Null keeps the current pose.</summary>
+        public StancePose Stance
+        {
+            get => stance;
+            set => stance = value;
+        }
+
+        /// <summary>The pose as it is now, part way between stances.</summary>
+        public PoseData Current => hasCurrent ? current : stance != null ? stance.Pose : PoseData.Standing;
+
+        /// <summary>Where the eyes go now (root space), for a first-person camera to follow the stance.</summary>
+        public Vector3 Eye => Current.eye;
+
+        /// <summary>The root's smoothed velocity (world space).</summary>
+        public Vector3 Velocity => velocity;
+
+        /// <summary>0..1: free hands float in front of the aim instead of at the body's sides (first person).</summary>
+        public float ViewHands
+        {
+            get => viewHands;
+            set => viewHands = Mathf.Clamp01(value);
+        }
+
+        static int Index(int side) => side < 0 ? 0 : 1;
+
+        /// <summary>Sends a hand (Left or Right) to a transform: it matches its position and rotation until cleared.</summary>
+        public void SetHandGoal(int side, Transform target)
+        {
+            ref Goal goal = ref goals[Index(side)];
+            goal.target = target;
+            goal.active = target != null;
+        }
+
+        /// <summary>Sends a hand (Left or Right) to a world position and rotation until cleared or set again.</summary>
+        public void SetHandGoal(int side, Vector3 position, Quaternion rotation)
+        {
+            ref Goal goal = ref goals[Index(side)];
+            goal.target = null;
+            goal.position = position;
+            goal.rotation = rotation;
+            goal.active = true;
+        }
+
+        /// <summary>Lets a hand go back to its own pose.</summary>
+        public void ClearHandGoal(int side)
+        {
+            ref Goal goal = ref goals[Index(side)];
+            goal.active = false;
+            goal.target = null;
+        }
+
+        /// <summary>How far onto its goal a hand is now (0..1).</summary>
+        public float HandGoalWeight(int side) => goals[Index(side)].weight;
+
+        void Awake() => Initialise();
+
+        void OnEnable()
+        {
+            if (initialised) Snap();
+        }
+
+        void Initialise()
+        {
+            if (initialised) return;
+            initialised = true;
+            if (body != null) bodyBaseScale = body.localScale;
+            feet[0] = new Limb { part = leftFoot, side = Left };
+            feet[1] = new Limb { part = rightFoot, side = Right };
+            paws[0] = new Limb { part = leftHand, side = Left };
+            paws[1] = new Limb { part = rightHand, side = Right };
+            Snap();
+        }
+
+        /// <summary>Puts every part straight into the current stance's rest pose here (after a teleport, on spawn).</summary>
+        public void Snap()
+        {
+            current = stance != null ? stance.Pose : PoseData.Standing;
+            hasCurrent = true;
+            lastRoot = transform.position;
+            velocity = Vector3.zero;
+            idleTime = 0f;
+            Vector3 up = transform.up;
+            for (int i = 0; i < 2; i++)
+            {
+                SnapLimb(ref feet[i], current.foot, current.foot.y, up);
+                SnapLimb(ref paws[i], current.hand, 0.04f, up);
+                freeHands[i] = transform.TransformPoint(LimbMath.Side(current.hand, feet[i].side));
+                freeHandRotations[i] = transform.rotation;
+                goals[i].weight = goals[i].active ? 1f : 0f;
+            }
+            Pose(0f, true);
+        }
+
+        void SnapLimb(ref Limb limb, Vector3 rest, float lift, Vector3 up)
+        {
+            limb.planted = Home(rest, limb.side, lift, up, Vector3.zero, out limb.grounded);
+            limb.rotation = transform.rotation;
+            limb.stepping = false;
+            limb.t = 0f;
+        }
+
+        void LateUpdate()
+        {
+            if (!initialised) Initialise();
+            float dt = Time.deltaTime;
+            if (dt <= 0f) return;
+
+            Vector3 root = transform.position;
+            if ((root - lastRoot).sqrMagnitude > snapDistance * snapDistance)
+            {
+                Snap();
+                return;
+            }
+            velocity = Vector3.Lerp(velocity, (root - lastRoot) / dt, LimbMath.Ease(12f, dt));
+            lastRoot = root;
+
+            if (stance != null)
+                current = PoseData.Lerp(current, stance.Pose, LimbMath.Ease(stance.BlendSpeed, dt));
+
+            Pose(dt, false);
+        }
+
+        void Pose(float dt, bool snap)
+        {
+            Vector3 up = transform.up;
+            float speed = Vector3.ProjectOnPlane(velocity, up).magnitude;
+            float stride = LimbMath.Stride(speed, fullStrideSpeed);
+            phase = LimbMath.AdvancePhase(phase, speed, Mathf.Max(0.05f, current.stepDistance), dt);
+            idleTime = speed < 0.1f ? idleTime + dt : 0f;
+            float twoPi = Mathf.PI * 2f;
+            float bob = Mathf.Sin(phase * twoPi * 2f) * current.bob * stride;
+
+            // Feet, then hands planted as paws (their pose is kept up to date even while they float, so crawling
+            // starts from where they are).
+            float stepTime = Mathf.Max(0.05f, current.stepTime);
+            StepPair(feet, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
+            StepPair(paws, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
+            for (int i = 0; i < 2; i++)
+                if (feet[i].part != null)
+                    feet[i].part.SetPositionAndRotation(feet[i].planted, feet[i].rotation);
+
+            // Body.
+            Vector3 localVelocity = transform.InverseTransformDirection(velocity);
+            float leanPitch = Mathf.Clamp(localVelocity.z * current.leanPerSpeed, -15f, 15f);
+            float leanRoll = Mathf.Clamp(-localVelocity.x * current.leanPerSpeed, -15f, 15f);
+            if (body != null)
+            {
+                Vector3 bodyTarget = transform.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob;
+                Quaternion bodyRotation = transform.rotation * Quaternion.Euler(current.bodyPitch + leanPitch, 0f, leanRoll);
+                float k = snap ? 1f : LimbMath.Ease(bodyFollow, dt);
+                body.SetPositionAndRotation(Vector3.Lerp(body.position, bodyTarget, k), Quaternion.Slerp(body.rotation, bodyRotation, k));
+                body.localScale = Vector3.Scale(bodyBaseScale, current.bodyScale);
+            }
+
+            // Head: follows the aim, part way.
+            float aimPitch = 0f, aimYaw = 0f;
+            if (aim != null)
+            {
+                Vector3 look = transform.InverseTransformDirection(aim.forward);
+                aimPitch = LimbMath.PitchOf(look);
+                aimYaw = Mathf.Clamp(LimbMath.YawOf(look), -maxHeadYaw, maxHeadYaw);
+            }
+            if (head != null)
+            {
+                Vector3 headTarget = transform.TransformPoint(current.head) + up * (bob * 0.6f);
+                Quaternion headRotation = transform.rotation
+                    * Quaternion.Euler(aimPitch * current.aimFollow + current.headPitch, aimYaw * current.aimFollow, 0f);
+                float k = snap ? 1f : LimbMath.Ease(headFollow, dt);
+                head.SetPositionAndRotation(Vector3.Lerp(head.position, headTarget, k), Quaternion.Slerp(head.rotation, headRotation, k));
+            }
+
+            // Hands.
+            float swing = Mathf.Sin(phase * twoPi) * current.handSwing * stride;
+            Vector3 bodyCentre = body != null ? body.position : transform.TransformPoint(new Vector3(0f, current.bodyHeight, 0f));
+            for (int i = 0; i < 2; i++)
+            {
+                Transform hand = i == 0 ? leftHand : rightHand;
+                int side = i == 0 ? Left : Right;
+                if (hand == null) continue;
+
+                // Floating at the body's sides, swinging against the feet (right hand forward with the left foot).
+                Vector3 rest = LimbMath.Side(current.hand, side) + new Vector3(0f, Mathf.Sin(Time.time * 1.7f + i) * 0.01f, -side * swing);
+                Vector3 air = transform.TransformPoint(rest);
+                Quaternion airRotation = transform.rotation * Quaternion.Euler(aimPitch * 0.3f, 0f, -side * 8f);
+                if (viewHands > 0f && aim != null)
+                {
+                    Vector3 inView = aim.TransformPoint(LimbMath.Side(viewHand, side) + new Vector3(0f, Mathf.Abs(swing) * 0.15f, 0f));
+                    air = Vector3.Lerp(air, inView, viewHands);
+                    airRotation = Quaternion.Slerp(airRotation, aim.rotation * Quaternion.Euler(0f, 0f, -side * 8f), viewHands);
+                }
+                Vector3 free = Vector3.Lerp(air, paws[i].planted, current.handsOnGround);
+                Quaternion freeRotation = Quaternion.Slerp(airRotation, paws[i].rotation * Quaternion.Euler(20f, 0f, 0f), current.handsOnGround);
+                float kh = snap ? 1f : LimbMath.Ease(handFollow, dt);
+                // Planted paws stay put exactly; floating hands drift after their place.
+                freeHands[i] = current.handsOnGround > 0.99f ? free : Vector3.Lerp(freeHands[i], free, kh);
+                freeHandRotations[i] = Quaternion.Slerp(freeHandRotations[i], freeRotation, kh);
+
+                ref Goal goal = ref goals[i];
+                float targetWeight = goal.active ? 1f : 0f;
+                goal.weight = snap ? targetWeight : Mathf.MoveTowards(goal.weight, targetWeight, LimbMath.Ease(goalBlend, dt) + dt * 0.5f);
+                Vector3 position = freeHands[i];
+                Quaternion rotation = freeHandRotations[i];
+                if (goal.weight > 0f)
+                {
+                    Vector3 goalPosition = goal.target != null ? goal.target.position : goal.position;
+                    Quaternion goalRotation = goal.target != null ? goal.target.rotation : goal.rotation;
+                    goalPosition = LimbMath.ClampReach(bodyCentre, goalPosition, maxReach);
+                    position = Vector3.Lerp(position, goalPosition, goal.weight);
+                    rotation = Quaternion.Slerp(rotation, goalRotation, goal.weight);
+                }
+                hand.SetPositionAndRotation(position, rotation);
+            }
+        }
+
+        void StepPair(Limb[] pair, Vector3 rest, float lift, float stepDistance, float stepHeight, float stepTime, Vector3 up, float dt, bool snap)
+        {
+            Vector3 lead = LimbMath.Lead(velocity, stepTime, up);
+            Vector3 homeL = Home(rest, Left, lift, up, lead, out bool groundL);
+            Vector3 homeR = Home(rest, Right, lift, up, lead, out bool groundR);
+            if (snap) return;
+
+            // Standing still a while, small leftovers shuffle back into place.
+            float threshold = idleTime > settleDelay ? Mathf.Min(settleDistance, stepDistance) : stepDistance;
+            int stepper = LimbMath.ChooseStepper(
+                LimbMath.FlatDistance(pair[0].planted, homeL, up), LimbMath.FlatDistance(pair[1].planted, homeR, up),
+                threshold, pair[0].stepping, pair[1].stepping);
+            for (int i = 0; i < 2; i++)
+            {
+                ref Limb limb = ref pair[i];
+                Vector3 home = i == 0 ? homeL : homeR;
+                bool grounded = i == 0 ? groundL : groundR;
+                if (!grounded)
+                {
+                    // In the air (jumping, falling): dangle under the rest place.
+                    limb.stepping = false;
+                    limb.planted = Vector3.Lerp(limb.planted, home, LimbMath.Ease(20f, dt));
+                    limb.rotation = Quaternion.Slerp(limb.rotation, transform.rotation, LimbMath.Ease(12f, dt));
+                    limb.grounded = false;
+                    continue;
+                }
+                if (!limb.grounded)
+                {
+                    // Landing: put it down where it is.
+                    limb.grounded = true;
+                    limb.planted = home;
+                }
+                if (!limb.stepping && stepper == limb.side)
+                {
+                    limb.stepping = true;
+                    limb.t = 0f;
+                    limb.from = limb.planted;
+                    limb.fromRotation = limb.rotation;
+                }
+                if (!limb.stepping) continue;
+
+                limb.to = home;
+                limb.t += dt / stepTime;
+                limb.planted = LimbMath.StepPoint(limb.from, limb.to, limb.t, stepHeight, up);
+                limb.rotation = Quaternion.Slerp(limb.fromRotation, transform.rotation, Mathf.Clamp01(limb.t));
+                if (limb.t >= 1f)
+                {
+                    limb.stepping = false;
+                    limb.planted = limb.to;
+                    limb.rotation = transform.rotation;
+                }
+            }
+        }
+
+        /// <summary>A limb's rest place on the ground: the pose offset (plus lead), dropped onto whatever is below.</summary>
+        Vector3 Home(Vector3 rest, int side, float lift, Vector3 up, Vector3 lead, out bool grounded)
+        {
+            Vector3 flat = LimbMath.Side(rest, side);
+            flat.y = 0f;
+            Vector3 point = transform.TransformPoint(flat) + lead;
+            int count = Physics.RaycastNonAlloc(point + up * groundProbe, -up, hits, groundProbe * 2f, groundMask, QueryTriggerInteraction.Ignore);
+            float best = float.MaxValue;
+            grounded = false;
+            Vector3 ground = point;
+            for (int i = 0; i < count; i++)
+            {
+                if (hits[i].collider.transform.IsChildOf(transform)) continue;
+                if (hits[i].distance < best)
+                {
+                    best = hits[i].distance;
+                    ground = hits[i].point;
+                    grounded = true;
+                }
+            }
+            return ground + up * lift;
+        }
+    }
+}

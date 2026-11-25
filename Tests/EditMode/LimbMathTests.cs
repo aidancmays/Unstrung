@@ -1,0 +1,132 @@
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Unstrung.Tests
+{
+    public class LimbMathTests
+    {
+        const float Tolerance = 1e-4f;
+
+        [Test]
+        public void MirrorFlipsOnlyX()
+        {
+            Assert.AreEqual(new Vector3(-0.4f, 1f, 0.2f), LimbMath.Mirror(new Vector3(0.4f, 1f, 0.2f)));
+            Assert.AreEqual(new Vector3(0.4f, 1f, 0.2f), LimbMath.Side(new Vector3(0.4f, 1f, 0.2f), LimbRig.Right));
+            Assert.AreEqual(new Vector3(-0.4f, 1f, 0.2f), LimbMath.Side(new Vector3(0.4f, 1f, 0.2f), LimbRig.Left));
+        }
+
+        [Test]
+        public void StepArcIsZeroAtEndsAndOneInTheMiddle()
+        {
+            Assert.AreEqual(0f, LimbMath.StepArc(0f), Tolerance);
+            Assert.AreEqual(1f, LimbMath.StepArc(0.5f), Tolerance);
+            Assert.AreEqual(0f, LimbMath.StepArc(1f), Tolerance);
+            Assert.AreEqual(0f, LimbMath.StepArc(2f), Tolerance, "clamped past the end");
+        }
+
+        [Test]
+        public void StepPointStartsAndEndsOnTheGroundAndLiftsInBetween()
+        {
+            var from = new Vector3(0f, 0f, 0f);
+            var to = new Vector3(0f, 0f, 1f);
+            Assert.That(Vector3.Distance(from, LimbMath.StepPoint(from, to, 0f, 0.2f, Vector3.up)), Is.LessThan(Tolerance));
+            Assert.That(Vector3.Distance(to, LimbMath.StepPoint(from, to, 1f, 0.2f, Vector3.up)), Is.LessThan(Tolerance));
+            Vector3 middle = LimbMath.StepPoint(from, to, 0.5f, 0.2f, Vector3.up);
+            Assert.AreEqual(0.2f, middle.y, Tolerance);
+            Assert.AreEqual(0.5f, middle.z, Tolerance);
+        }
+
+        [Test]
+        public void FlatDistanceIgnoresHeight()
+        {
+            Assert.AreEqual(1f, LimbMath.FlatDistance(new Vector3(0f, 5f, 0f), new Vector3(1f, 0f, 0f), Vector3.up), Tolerance);
+            Assert.IsFalse(LimbMath.NeedsStep(Vector3.zero, new Vector3(0f, 3f, 0.1f), Vector3.up, 0.25f), "a step down isn't a step away");
+            Assert.IsTrue(LimbMath.NeedsStep(Vector3.zero, new Vector3(0f, 0f, 0.3f), Vector3.up, 0.25f));
+        }
+
+        [Test]
+        public void OnlyOneOfAPairStepsAtATime()
+        {
+            Assert.AreEqual(0, LimbMath.ChooseStepper(0.1f, 0.1f, 0.25f, false, false), "neither far enough");
+            Assert.AreEqual(1, LimbMath.ChooseStepper(0.1f, 0.3f, 0.25f, false, false));
+            Assert.AreEqual(-1, LimbMath.ChooseStepper(0.4f, 0.3f, 0.25f, false, false), "the furthest goes first");
+            Assert.AreEqual(0, LimbMath.ChooseStepper(0.4f, 0.3f, 0.25f, false, true), "the other is still in the air");
+            Assert.AreEqual(0, LimbMath.ChooseStepper(0.4f, 0.3f, 0.25f, true, false));
+        }
+
+        [Test]
+        public void LeadIsTheGroundCoveredInAStepFlattened()
+        {
+            Vector3 lead = LimbMath.Lead(new Vector3(0f, -10f, 4f), 0.25f, Vector3.up);
+            Assert.AreEqual(0f, lead.y, Tolerance, "falling doesn't push feet down");
+            Assert.AreEqual(1f, lead.z, Tolerance);
+        }
+
+        [Test]
+        public void PhaseAdvancesWithDistanceAndWraps()
+        {
+            // 4 step distances = one cycle.
+            Assert.AreEqual(0.25f, LimbMath.AdvancePhase(0f, 1f, 0.25f, 0.25f), Tolerance);
+            Assert.AreEqual(0.1f, LimbMath.AdvancePhase(0.9f, 1f, 0.25f, 0.2f), Tolerance);
+            Assert.AreEqual(0.3f, LimbMath.AdvancePhase(0.3f, 0f, 0.25f, 1f), Tolerance, "standing still holds the phase");
+        }
+
+        [Test]
+        public void StrideIsClampedSpeedOverFullSpeed()
+        {
+            Assert.AreEqual(0f, LimbMath.Stride(0f, 4f), Tolerance);
+            Assert.AreEqual(0.5f, LimbMath.Stride(2f, 4f), Tolerance);
+            Assert.AreEqual(1f, LimbMath.Stride(9f, 4f), Tolerance);
+        }
+
+        [Test]
+        public void PitchAndYawOfLocalDirections()
+        {
+            Assert.AreEqual(0f, LimbMath.PitchOf(Vector3.forward), Tolerance);
+            Assert.AreEqual(45f, LimbMath.PitchOf(new Vector3(0f, -1f, 1f)), Tolerance, "looking down is positive, like Euler X");
+            Assert.AreEqual(-90f, LimbMath.PitchOf(Vector3.up), Tolerance);
+            Assert.AreEqual(90f, LimbMath.YawOf(Vector3.right), Tolerance);
+            Assert.AreEqual(-90f, LimbMath.YawOf(Vector3.left), Tolerance);
+            Assert.AreEqual(0f, LimbMath.YawOf(Vector3.up), Tolerance, "straight up has no yaw");
+        }
+
+        [Test]
+        public void ClampReachShortensOnlyWhatIsTooFar()
+        {
+            Assert.AreEqual(new Vector3(0f, 0f, 0.5f), LimbMath.ClampReach(Vector3.zero, new Vector3(0f, 0f, 0.5f), 1f));
+            Vector3 clamped = LimbMath.ClampReach(Vector3.zero, new Vector3(0f, 0f, 3f), 1f);
+            Assert.AreEqual(1f, clamped.z, Tolerance);
+        }
+
+        [Test]
+        public void EaseIsFrameRateIndependent()
+        {
+            float once = LimbMath.Ease(10f, 0.1f);
+            float twice = 1f - (1f - LimbMath.Ease(10f, 0.05f)) * (1f - LimbMath.Ease(10f, 0.05f));
+            Assert.AreEqual(once, twice, Tolerance);
+            Assert.AreEqual(0f, LimbMath.Ease(10f, 0f), Tolerance);
+        }
+
+        [Test]
+        public void PoseLerpBlendsEveryFieldAndClamps()
+        {
+            PoseData stand = PoseData.Standing;
+            PoseData low = stand;
+            low.bodyHeight = 0.25f;
+            low.bodyPitch = 90f;
+            low.eye = new Vector3(0f, 0.3f, 0.2f);
+            low.handsOnGround = 1f;
+            low.bodyScale = new Vector3(1f, 0.5f, 1f);
+
+            PoseData half = PoseData.Lerp(stand, low, 0.5f);
+            Assert.AreEqual((stand.bodyHeight + 0.25f) * 0.5f, half.bodyHeight, Tolerance);
+            Assert.AreEqual(45f, half.bodyPitch, Tolerance);
+            Assert.AreEqual(0.5f, half.handsOnGround, Tolerance);
+            Assert.AreEqual(0.75f, half.bodyScale.y, Tolerance);
+            Assert.AreEqual((stand.eye.y + 0.3f) * 0.5f, half.eye.y, Tolerance);
+
+            Assert.AreEqual(0.25f, PoseData.Lerp(stand, low, 5f).bodyHeight, Tolerance);
+            Assert.AreEqual(stand.bodyHeight, PoseData.Lerp(stand, low, -1f).bodyHeight, Tolerance);
+        }
+    }
+}

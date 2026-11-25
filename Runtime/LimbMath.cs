@@ -1,0 +1,95 @@
+using UnityEngine;
+
+namespace Unstrung
+{
+    /// <summary>The rig's arithmetic, kept free of scene state so it can be tested.</summary>
+    public static class LimbMath
+    {
+        /// <summary>The left-hand twin of a right-side offset (X flipped).</summary>
+        public static Vector3 Mirror(Vector3 right) => new Vector3(-right.x, right.y, right.z);
+
+        /// <summary>Offset for one side: +1 = right (as given), -1 = left (mirrored).</summary>
+        public static Vector3 Side(Vector3 right, int side) => side < 0 ? Mirror(right) : right;
+
+        /// <summary>Frame-rate independent ease factor: how far to move toward a target this frame.</summary>
+        public static float Ease(float rate, float deltaTime) => rate <= 0f ? 0f : 1f - Mathf.Exp(-rate * Mathf.Max(0f, deltaTime));
+
+        /// <summary>Lift over a step: 0 at both ends, 1 at the middle (a parabola). t is clamped to 0..1.</summary>
+        public static float StepArc(float t)
+        {
+            t = Mathf.Clamp01(t);
+            return 4f * t * (1f - t);
+        }
+
+        /// <summary>Where a stepping foot is: eased from <paramref name="from"/> to <paramref name="to"/> and lifted by the arc.</summary>
+        public static Vector3 StepPoint(Vector3 from, Vector3 to, float t, float height, Vector3 up)
+        {
+            t = Mathf.Clamp01(t);
+            float eased = t * t * (3f - 2f * t);
+            return Vector3.Lerp(from, to, eased) + up * (StepArc(t) * height);
+        }
+
+        /// <summary>Distance between two points ignoring height along <paramref name="up"/>.</summary>
+        public static float FlatDistance(Vector3 a, Vector3 b, Vector3 up) => Vector3.ProjectOnPlane(a - b, up).magnitude;
+
+        /// <summary>True when a planted limb has fallen far enough behind its rest place to step.</summary>
+        public static bool NeedsStep(Vector3 planted, Vector3 home, Vector3 up, float stepDistance) =>
+            FlatDistance(planted, home, up) > stepDistance;
+
+        /// <summary>
+        /// Which of a pair steps now: -1 = left, +1 = right, 0 = neither. Only one of a pair is in the air at a time, and
+        /// the one furthest beyond the threshold goes first.
+        /// </summary>
+        public static int ChooseStepper(float leftDistance, float rightDistance, float threshold, bool leftStepping, bool rightStepping)
+        {
+            if (leftStepping || rightStepping) return 0;
+            bool left = leftDistance > threshold;
+            bool right = rightDistance > threshold;
+            if (left && right) return leftDistance >= rightDistance ? -1 : 1;
+            return left ? -1 : right ? 1 : 0;
+        }
+
+        /// <summary>
+        /// How far ahead of its rest place a step should land so the foot ends up beside the body rather than behind
+        /// it: the ground the body covers in about one step, flattened along <paramref name="up"/>.
+        /// </summary>
+        public static Vector3 Lead(Vector3 velocity, float stepTime, Vector3 up) => Vector3.ProjectOnPlane(velocity, up) * stepTime;
+
+        /// <summary>A stride phase that advances with distance walked: one full cycle every two steps.</summary>
+        public static float AdvancePhase(float phase, float speed, float stepDistance, float deltaTime)
+        {
+            if (stepDistance <= 0f) return phase;
+            phase += speed * deltaTime / (stepDistance * 4f);
+            return phase - Mathf.Floor(phase);
+        }
+
+        /// <summary>
+        /// How much a stride shows (0 standing still, 1 at a full walk): speed against the speed a stride is tuned for.
+        /// </summary>
+        public static float Stride(float speed, float fullSpeed) => fullSpeed <= 0f ? 0f : Mathf.Clamp01(speed / fullSpeed);
+
+        /// <summary>Pitch in degrees (+ = down) of a direction given in some root's local space.</summary>
+        public static float PitchOf(Vector3 localForward)
+        {
+            if (localForward.sqrMagnitude < 1e-8f) return 0f;
+            localForward.Normalize();
+            return -Mathf.Asin(Mathf.Clamp(localForward.y, -1f, 1f)) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>Yaw in degrees (+ = right) of a direction given in some root's local space.</summary>
+        public static float YawOf(Vector3 localForward)
+        {
+            if (localForward.x * localForward.x + localForward.z * localForward.z < 1e-8f) return 0f;
+            return Mathf.Atan2(localForward.x, localForward.z) * Mathf.Rad2Deg;
+        }
+
+        /// <summary>Pulls <paramref name="target"/> back toward <paramref name="origin"/> so it is at most <paramref name="reach"/> away.</summary>
+        public static Vector3 ClampReach(Vector3 origin, Vector3 target, float reach)
+        {
+            Vector3 offset = target - origin;
+            float length = offset.magnitude;
+            if (reach < 0f || length <= reach || length < 1e-6f) return target;
+            return origin + offset * (reach / length);
+        }
+    }
+}
