@@ -56,6 +56,14 @@ namespace Unstrung
         [Tooltip("Standing still, a foot this far from its rest place shuffles back after Settle Delay seconds.")]
         [Min(0f)] [SerializeField] float settleDistance = 0.06f;
         [Min(0f)] [SerializeField] float settleDelay = 0.15f;
+        [Tooltip("Share of the movement over one step that a step lands ahead, and the most it ever lands ahead (metres).")]
+        [Range(0f, 1f)] [SerializeField] float leadScale = 0.5f;
+        [Min(0f)] [SerializeField] float maxLead = 0.25f;
+        [Tooltip("In the air: how far the feet pull in under the body (0 = stay apart, 1 = under the centre) and lift.")]
+        [Range(0f, 1f)] [SerializeField] float airTuck = 0.5f;
+        [Min(0f)] [SerializeField] float airLift = 0.08f;
+        [Tooltip("The character counts as in the air once the ground is this far below its root.")]
+        [Min(0.01f)] [SerializeField] float airborneHeight = 0.2f;
         [Tooltip("Moving further than this in one frame (a teleport) puts every part straight back in place.")]
         [Min(0.1f)] [SerializeField] float snapDistance = 2.5f;
         [Tooltip("Furthest (degrees) the head turns away from the body to follow the aim.")]
@@ -114,6 +122,10 @@ namespace Unstrung
         float idleTime;
         float viewHands;
         bool initialised;
+        bool airborne;
+
+        /// <summary>True while the ground is further below the root than Airborne Height (jumping, falling).</summary>
+        public bool Airborne => airborne;
 
         public Transform Body => body;
         public Transform Head => head;
@@ -272,6 +284,7 @@ namespace Unstrung
             // Feet, then hands planted as paws (their pose is kept up to date even while they float, so crawling
             // starts from where they are).
             float stepTime = Mathf.Max(0.05f, current.stepTime);
+            airborne = !snap && !GroundWithin(transform.position, up, airborneHeight);
             StepPair(feet, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
             StepPair(paws, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
             for (int i = 0; i < 2; i++)
@@ -353,7 +366,7 @@ namespace Unstrung
 
         void StepPair(Limb[] pair, Vector3 rest, float lift, float stepDistance, float stepHeight, float stepTime, Vector3 up, float dt, bool snap)
         {
-            Vector3 lead = LimbMath.Lead(velocity, stepTime, up);
+            Vector3 lead = LimbMath.LeadClamped(velocity, stepTime, up, leadScale, maxLead);
             Vector3 homeL = Home(rest, Left, lift, up, lead, out bool groundL);
             Vector3 homeR = Home(rest, Right, lift, up, lead, out bool groundR);
             if (snap) return;
@@ -367,21 +380,25 @@ namespace Unstrung
             {
                 ref Limb limb = ref pair[i];
                 Vector3 home = i == 0 ? homeL : homeR;
-                bool grounded = i == 0 ? groundL : groundR;
+                bool grounded = (i == 0 ? groundL : groundR) && !airborne;
                 if (!grounded)
                 {
-                    // In the air (jumping, falling): dangle under the rest place.
+                    // In the air (jumping, falling): tucked in under the body, no lead, so they don't swing out ahead.
+                    Vector3 hang = transform.TransformPoint(LimbMath.Tucked(LimbMath.Side(new Vector3(rest.x, 0f, rest.z), limb.side), airTuck, airLift));
                     limb.stepping = false;
-                    limb.planted = Vector3.Lerp(limb.planted, home, LimbMath.Ease(20f, dt));
+                    limb.planted = Vector3.Lerp(limb.planted, hang, LimbMath.Ease(14f, dt));
                     limb.rotation = Quaternion.Slerp(limb.rotation, transform.rotation, LimbMath.Ease(12f, dt));
                     limb.grounded = false;
                     continue;
                 }
                 if (!limb.grounded)
                 {
-                    // Landing: put it down where it is.
+                    // Landing: step down from where it hangs to its place on the ground, no snap.
                     limb.grounded = true;
-                    limb.planted = home;
+                    limb.stepping = true;
+                    limb.t = 0f;
+                    limb.from = limb.planted;
+                    limb.fromRotation = limb.rotation;
                 }
                 if (!limb.stepping && stepper == limb.side)
                 {
@@ -403,6 +420,16 @@ namespace Unstrung
                     limb.rotation = transform.rotation;
                 }
             }
+        }
+
+        /// <summary>True when there is ground (not this character) within <paramref name="height"/> below <paramref name="point"/>.</summary>
+        bool GroundWithin(Vector3 point, Vector3 up, float height)
+        {
+            float start = 0.3f;
+            int count = Physics.RaycastNonAlloc(point + up * start, -up, hits, start + height, groundMask, QueryTriggerInteraction.Ignore);
+            for (int i = 0; i < count; i++)
+                if (!hits[i].collider.transform.IsChildOf(transform)) return true;
+            return false;
         }
 
         /// <summary>A limb's rest place on the ground: the pose offset (plus lead), dropped onto whatever is below.</summary>

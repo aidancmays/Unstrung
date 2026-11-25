@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.0
+
+- In the air (ground further than Airborne Height below the root) feet drop the movement lead and tuck in under the body (Air Tuck, Air Lift); on landing they step down from there instead of snapping.
+- Step lead is scaled (Lead Scale, default 0.5) and capped (Max Lead, default 0.25 m).
+- `LimbMath.LeadClamped`, `LimbMath.Tucked`, `LimbRig.Airborne`.
+
 ## 0.2.0
 
 - Hand goals can sit at an offset and turn in a transform's space (`SetHandGoal(side, target, localPosition, localRotation)`), for a hand wrapped round a grip.

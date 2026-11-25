@@ -63,6 +63,26 @@ namespace Unstrung.Tests
         }
 
         [Test]
+        public void LeadIsScaledAndCapped()
+        {
+            Vector3 lead = LimbMath.LeadClamped(new Vector3(0f, 0f, 4f), 0.25f, Vector3.up, 0.5f, 0.25f);
+            Assert.AreEqual(0.25f, lead.magnitude, Tolerance, "4 m/s for a quarter second, halved, capped at 0.25");
+            Assert.AreEqual(0.1f, LimbMath.LeadClamped(new Vector3(0.8f, 0f, 0f), 0.25f, Vector3.up, 0.5f, 0.25f).x, Tolerance);
+        }
+
+        [Test]
+        public void AirborneFeetTuckUnderTheBodyWithNoLead()
+        {
+            var rest = new Vector3(0.15f, 0f, 0.1f);
+            Vector3 tucked = LimbMath.Tucked(rest, 0.5f, 0.08f);
+            Assert.AreEqual(0.075f, tucked.x, Tolerance);
+            Assert.AreEqual(0.05f, tucked.z, Tolerance);
+            Assert.AreEqual(0.08f, tucked.y, Tolerance, "lifted a little");
+            Assert.AreEqual(Vector3.zero, LimbMath.Tucked(new Vector3(0.15f, 0f, 0.1f), 1f, 0f), "fully tucked = under the centre");
+            Assert.That(LimbMath.Tucked(rest, 0.5f, 0f).magnitude, Is.LessThan(rest.magnitude), "never further out than standing");
+        }
+
+        [Test]
         public void PhaseAdvancesWithDistanceAndWraps()
         {
             // 4 step distances = one cycle.

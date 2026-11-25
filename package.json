@@ -1,6 +1,6 @@
 {
   "name": "com.aidancmays.unstrung",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "displayName": "Unstrung",
   "description": "A procedural rig for characters made of separate floating parts: a body, a head, two hands and two feet with nothing joining them. Stances (standing, crouching, curled up, crawling...) are pose assets the rig blends between; feet plant on the ground and step when they fall behind, hands sway or paw along the ground, the head follows the aim, and hands can be sent to grips (a weapon, something carried). No animation clips or bones. Every machine can compute it locally from the stance and the movement it already sees.",
   "unity": "6000.3",

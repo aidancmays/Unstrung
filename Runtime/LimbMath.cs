@@ -55,6 +55,24 @@ namespace Unstrung
         /// </summary>
         public static Vector3 Lead(Vector3 velocity, float stepTime, Vector3 up) => Vector3.ProjectOnPlane(velocity, up) * stepTime;
 
+        /// <summary>
+        /// <see cref="Lead"/> scaled and held to at most <paramref name="max"/>, so fast movement doesn't throw feet far
+        /// out in front.
+        /// </summary>
+        public static Vector3 LeadClamped(Vector3 velocity, float stepTime, Vector3 up, float scale, float max) =>
+            Vector3.ClampMagnitude(Lead(velocity, stepTime, up) * scale, Mathf.Max(0f, max));
+
+        /// <summary>
+        /// Where a foot hangs in the air, in root space: its rest place pulled in toward the middle by
+        /// <paramref name="tuck"/> (0 = where it stands, 1 = right under the centre) and lifted by <paramref name="lift"/>.
+        /// No movement lead, so a jump forward keeps the feet under the body.
+        /// </summary>
+        public static Vector3 Tucked(Vector3 rest, float tuck, float lift)
+        {
+            float keep = 1f - Mathf.Clamp01(tuck);
+            return new Vector3(rest.x * keep, rest.y + lift, rest.z * keep);
+        }
+
         /// <summary>A stride phase that advances with distance walked: one full cycle every two steps.</summary>
         public static float AdvancePhase(float phase, float speed, float stepDistance, float deltaTime)
         {
