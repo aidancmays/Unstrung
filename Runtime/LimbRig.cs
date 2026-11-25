@@ -65,7 +65,14 @@ namespace Unstrung
 
         [Header("View Hands")]
         [Tooltip("The right hand's place in front of the aim while View Hands is on (the left mirrors it).")]
-        [SerializeField] Vector3 viewHand = new Vector3(0.24f, -0.3f, 0.42f);
+        [SerializeField] Vector3 viewHand = new Vector3(0.26f, -0.24f, 0.45f);
+        [Tooltip("How the hands in view are turned, for the right hand (the left mirrors it): degrees tipped down, turned "
+            + "in and rolled in (palms toward each other). Hands are modelled palm down (-Y), fingers forward (+Z).")]
+        [SerializeField] float viewHandPitch = 10f;
+        [SerializeField] float viewHandYaw = 12f;
+        [SerializeField] float viewHandRoll = 50f;
+        [Tooltip("Degrees free hands at the body's sides roll palm-in.")]
+        [SerializeField] float restRoll = 70f;
 
         struct Limb
         {
@@ -83,6 +90,8 @@ namespace Unstrung
         struct Goal
         {
             public Transform target;
+            public Vector3 localPosition;
+            public Quaternion localRotation;
             public Vector3 position;
             public Quaternion rotation;
             public bool active;
@@ -146,10 +155,18 @@ namespace Unstrung
         static int Index(int side) => side < 0 ? 0 : 1;
 
         /// <summary>Sends a hand (Left or Right) to a transform: it matches its position and rotation until cleared.</summary>
-        public void SetHandGoal(int side, Transform target)
+        public void SetHandGoal(int side, Transform target) => SetHandGoal(side, target, Vector3.zero, Quaternion.identity);
+
+        /// <summary>
+        /// Sends a hand (Left or Right) to a place fixed to a transform, given in that transform's space (a grip on a
+        /// weapon: where the hand sits and how it is turned). It follows the transform until cleared.
+        /// </summary>
+        public void SetHandGoal(int side, Transform target, Vector3 localPosition, Quaternion localRotation)
         {
             ref Goal goal = ref goals[Index(side)];
             goal.target = target;
+            goal.localPosition = localPosition;
+            goal.localRotation = localRotation;
             goal.active = target != null;
         }
 
@@ -303,12 +320,12 @@ namespace Unstrung
                 // Floating at the body's sides, swinging against the feet (right hand forward with the left foot).
                 Vector3 rest = LimbMath.Side(current.hand, side) + new Vector3(0f, Mathf.Sin(Time.time * 1.7f + i) * 0.01f, -side * swing);
                 Vector3 air = transform.TransformPoint(rest);
-                Quaternion airRotation = transform.rotation * Quaternion.Euler(aimPitch * 0.3f, 0f, -side * 8f);
+                Quaternion airRotation = transform.rotation * Quaternion.Euler(aimPitch * 0.3f, 0f, -side * restRoll);
                 if (viewHands > 0f && aim != null)
                 {
                     Vector3 inView = aim.TransformPoint(LimbMath.Side(viewHand, side) + new Vector3(0f, Mathf.Abs(swing) * 0.15f, 0f));
                     air = Vector3.Lerp(air, inView, viewHands);
-                    airRotation = Quaternion.Slerp(airRotation, aim.rotation * Quaternion.Euler(0f, 0f, -side * 8f), viewHands);
+                    airRotation = Quaternion.Slerp(airRotation, aim.rotation * Quaternion.Euler(viewHandPitch, -side * viewHandYaw, -side * viewHandRoll), viewHands);
                 }
                 Vector3 free = Vector3.Lerp(air, paws[i].planted, current.handsOnGround);
                 Quaternion freeRotation = Quaternion.Slerp(airRotation, paws[i].rotation * Quaternion.Euler(20f, 0f, 0f), current.handsOnGround);
@@ -324,8 +341,8 @@ namespace Unstrung
                 Quaternion rotation = freeHandRotations[i];
                 if (goal.weight > 0f)
                 {
-                    Vector3 goalPosition = goal.target != null ? goal.target.position : goal.position;
-                    Quaternion goalRotation = goal.target != null ? goal.target.rotation : goal.rotation;
+                    Vector3 goalPosition = goal.target != null ? goal.target.TransformPoint(goal.localPosition) : goal.position;
+                    Quaternion goalRotation = goal.target != null ? goal.target.rotation * goal.localRotation : goal.rotation;
                     goalPosition = LimbMath.ClampReach(bodyCentre, goalPosition, maxReach);
                     position = Vector3.Lerp(position, goalPosition, goal.weight);
                     rotation = Quaternion.Slerp(rotation, goalRotation, goal.weight);
