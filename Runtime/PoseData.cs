@@ -36,6 +36,10 @@ namespace Unstrung
         [Header("Eyes")]
         [Tooltip("Where the eyes (a first-person camera, an aim point) go in this stance. The rig only reports it.")]
         public Vector3 eye;
+        [Tooltip("Metres the view (and head and body) dips at each footfall at a full stride. 0 = no bob.")]
+        public float viewBob;
+        [Tooltip("Metres the view (and head and body) sways to each side over a stride. 0 = no sway.")]
+        public float viewSway;
 
         [Header("Hands")]
         [Tooltip("The right hand's resting place (the left mirrors it).")]
@@ -65,6 +69,8 @@ namespace Unstrung
             head = new Vector3(0f, 1.58f, 0f),
             aimFollow = 0.8f,
             eye = new Vector3(0f, 1.6f, 0f),
+            viewBob = 0.025f,
+            viewSway = 0.012f,
             hand = new Vector3(0.42f, 0.95f, 0.08f),
             handSwing = 0.18f,
             foot = new Vector3(0.15f, 0f, 0f),
@@ -89,6 +95,8 @@ namespace Unstrung
                 headPitch = Mathf.Lerp(a.headPitch, b.headPitch, t),
                 aimFollow = Mathf.Lerp(a.aimFollow, b.aimFollow, t),
                 eye = Vector3.Lerp(a.eye, b.eye, t),
+                viewBob = Mathf.Lerp(a.viewBob, b.viewBob, t),
+                viewSway = Mathf.Lerp(a.viewSway, b.viewSway, t),
                 hand = Vector3.Lerp(a.hand, b.hand, t),
                 handSwing = Mathf.Lerp(a.handSwing, b.handSwing, t),
                 handsOnGround = Mathf.Lerp(a.handsOnGround, b.handsOnGround, t),

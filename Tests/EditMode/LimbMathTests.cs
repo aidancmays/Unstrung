@@ -83,6 +83,38 @@ namespace Unstrung.Tests
         }
 
         [Test]
+        public void BobDipsOncePerFootfallAndSwaysOncePerStride()
+        {
+            Assert.That(LimbMath.Bob(0f, 0.03f, 0.01f).magnitude, Is.LessThan(Tolerance), "starts from rest");
+            Assert.AreEqual(-0.03f, LimbMath.Bob(0.25f, 0.03f, 0.01f).y, Tolerance, "first footfall");
+            Assert.AreEqual(-0.03f, LimbMath.Bob(0.75f, 0.03f, 0.01f).y, Tolerance, "second footfall");
+            Assert.AreEqual(0f, LimbMath.Bob(0.5f, 0.03f, 0.01f).y, Tolerance, "up between steps");
+            Assert.AreEqual(0.01f, LimbMath.Bob(0.25f, 0.03f, 0.01f).x, Tolerance, "sway one way...");
+            Assert.AreEqual(-0.01f, LimbMath.Bob(0.75f, 0.03f, 0.01f).x, Tolerance, "...and back");
+            Assert.AreEqual(Vector3.zero, LimbMath.Bob(0.3f, 0f, 0f), "0 amplitude = off");
+            Assert.That(LimbMath.Bob(0.6f, 0.03f, 0.01f).y, Is.LessThanOrEqualTo(0f), "never rises above rest");
+        }
+
+        [Test]
+        public void BobStrengthFollowsSpeedUpToABoostAndStopsInTheAir()
+        {
+            Assert.AreEqual(0f, LimbMath.BobStrength(0f, 2.4f, 1.5f, false), Tolerance);
+            Assert.AreEqual(0.5f, LimbMath.BobStrength(1.2f, 2.4f, 1.5f, false), Tolerance);
+            Assert.AreEqual(1.5f, LimbMath.BobStrength(9f, 2.4f, 1.5f, false), Tolerance, "sprinting is capped");
+            Assert.That(LimbMath.BobStrength(3.9f, 2.4f, 1.5f, false), Is.GreaterThan(LimbMath.BobStrength(2.4f, 2.4f, 1.5f, false)));
+            Assert.AreEqual(0f, LimbMath.BobStrength(3f, 2.4f, 1.5f, true), Tolerance, "none in the air");
+        }
+
+        [Test]
+        public void PoseLerpBlendsTheBob()
+        {
+            PoseData a = PoseData.Standing, b = PoseData.Standing;
+            a.viewBob = 0f; b.viewBob = 0.02f; a.viewSway = 0f; b.viewSway = 0.01f;
+            Assert.AreEqual(0.01f, PoseData.Lerp(a, b, 0.5f).viewBob, Tolerance);
+            Assert.AreEqual(0.005f, PoseData.Lerp(a, b, 0.5f).viewSway, Tolerance);
+        }
+
+        [Test]
         public void PhaseAdvancesWithDistanceAndWraps()
         {
             // 4 step distances = one cycle.

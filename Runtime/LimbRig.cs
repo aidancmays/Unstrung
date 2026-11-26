@@ -71,6 +71,17 @@ namespace Unstrung
         [Tooltip("Furthest a hand on a goal reaches from the body.")]
         [Min(0f)] [SerializeField] float maxReach = 1.2f;
 
+        [Header("Bob")]
+        [Tooltip("Scales every stance's View Bob and View Sway (0 = no bob at all).")]
+        [Min(0f)] [SerializeField] float bobScale = 1f;
+        [Tooltip("Running bobs up to this many times as hard as a full walk (Full Stride Speed).")]
+        [Min(0f)] [SerializeField] float maxBobBoost = 1.5f;
+        [Tooltip("How quickly the bob fades in and out as movement starts and stops.")]
+        [Min(0.1f)] [SerializeField] float bobEase = 6f;
+        [Tooltip("Share of the view's bob that hands in view (and a held weapon's anchor) take, so they move a little "
+            + "against the view instead of sitting still on screen.")]
+        [Range(0f, 1f)] [SerializeField] float viewHandFollow = 0.5f;
+
         [Header("View Hands")]
         [Tooltip("The right hand's place in front of the aim while View Hands is on (the left mirrors it).")]
         [SerializeField] Vector3 viewHand = new Vector3(0.26f, -0.24f, 0.45f);
@@ -123,6 +134,24 @@ namespace Unstrung
         float viewHands;
         bool initialised;
         bool airborne;
+        float bobStrength;
+        Vector3 viewBobOffset;
+
+        /// <summary>
+        /// The walking bob for a first-person view, in the aim's space (x side, y up): put the camera here. Zero when
+        /// standing still or in the air.
+        /// </summary>
+        public Vector3 ViewBob => viewBobOffset;
+
+        /// <summary>Where a weapon held in view should sit (aim space): the view's bob times View Hand Follow.</summary>
+        public Vector3 HeldBob => viewBobOffset * viewHandFollow;
+
+        /// <summary>Scales the bob (0 = off).</summary>
+        public float BobScale
+        {
+            get => bobScale;
+            set => bobScale = Mathf.Max(0f, value);
+        }
 
         /// <summary>True while the ground is further below the root than Airborne Height (jumping, falling).</summary>
         public bool Airborne => airborne;
@@ -285,6 +314,12 @@ namespace Unstrung
             // starts from where they are).
             float stepTime = Mathf.Max(0.05f, current.stepTime);
             airborne = !snap && !GroundWithin(transform.position, up, airborneHeight);
+
+            // Walking bob: dips per footfall and sways per stride, eased in and out, none in the air.
+            float targetStrength = LimbMath.BobStrength(speed, fullStrideSpeed, maxBobBoost, airborne) * bobScale;
+            bobStrength = snap ? targetStrength : Mathf.Lerp(bobStrength, targetStrength, LimbMath.Ease(bobEase, dt));
+            viewBobOffset = LimbMath.Bob(phase, current.viewBob, current.viewSway) * bobStrength;
+            Vector3 modelBob = transform.TransformVector(viewBobOffset * 0.8f);
             StepPair(feet, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
             StepPair(paws, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
             for (int i = 0; i < 2; i++)
@@ -297,7 +332,7 @@ namespace Unstrung
             float leanRoll = Mathf.Clamp(-localVelocity.x * current.leanPerSpeed, -15f, 15f);
             if (body != null)
             {
-                Vector3 bodyTarget = transform.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob;
+                Vector3 bodyTarget = transform.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob + modelBob * 0.7f;
                 Quaternion bodyRotation = transform.rotation * Quaternion.Euler(current.bodyPitch + leanPitch, 0f, leanRoll);
                 float k = snap ? 1f : LimbMath.Ease(bodyFollow, dt);
                 body.SetPositionAndRotation(Vector3.Lerp(body.position, bodyTarget, k), Quaternion.Slerp(body.rotation, bodyRotation, k));
@@ -314,7 +349,7 @@ namespace Unstrung
             }
             if (head != null)
             {
-                Vector3 headTarget = transform.TransformPoint(current.head) + up * (bob * 0.6f);
+                Vector3 headTarget = transform.TransformPoint(current.head) + up * (bob * 0.6f) + modelBob;
                 Quaternion headRotation = transform.rotation
                     * Quaternion.Euler(aimPitch * current.aimFollow + current.headPitch, aimYaw * current.aimFollow, 0f);
                 float k = snap ? 1f : LimbMath.Ease(headFollow, dt);
@@ -336,7 +371,8 @@ namespace Unstrung
                 Quaternion airRotation = transform.rotation * Quaternion.Euler(aimPitch * 0.3f, 0f, -side * restRoll);
                 if (viewHands > 0f && aim != null)
                 {
-                    Vector3 inView = aim.TransformPoint(LimbMath.Side(viewHand, side) + new Vector3(0f, Mathf.Abs(swing) * 0.15f, 0f));
+                    // One shared bob for both hands in view (and, through HeldBob, a held weapon and the hand on it).
+                    Vector3 inView = aim.TransformPoint(LimbMath.Side(viewHand, side) + HeldBob);
                     air = Vector3.Lerp(air, inView, viewHands);
                     airRotation = Quaternion.Slerp(airRotation, aim.rotation * Quaternion.Euler(viewHandPitch, -side * viewHandYaw, -side * viewHandRoll), viewHands);
                 }

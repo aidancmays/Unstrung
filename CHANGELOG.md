@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+
+- Walking bob: each stance's View Bob (dip per footfall) and View Sway (side to side per stride), scaled by speed
+  up to Max Bob Boost for running, eased in and out (Bob Ease), none in the air, Bob Scale 0 = off.
+  `LimbRig.ViewBob` is the offset for a first-person camera (aim space); hands in view and `LimbRig.HeldBob` (for a
+  held weapon's anchor) take View Hand Follow of it, replacing the hands' old separate sway in view, so both
+  hands and a held weapon share one bob. The model's head and body bob with it too.
+- `LimbMath.Bob`, `LimbMath.BobStrength`.
+
 ## 0.3.0
 
 - In the air (ground further than Airborne Height below the root) feet drop the movement lead and tuck in under the body (Air Tuck, Air Lift); on landing they step down from there instead of snapping.

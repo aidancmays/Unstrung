@@ -73,6 +73,27 @@ namespace Unstrung
             return new Vector3(rest.x * keep, rest.y + lift, rest.z * keep);
         }
 
+        /// <summary>
+        /// Walking bob at stride phase <paramref name="phase"/> (one full cycle = two steps): x sways to one side and
+        /// back once per cycle (by <paramref name="sway"/>), y dips once per footfall (twice per cycle, down to
+        /// -<paramref name="dip"/>). Zero at phase 0, so it starts and stops from rest.
+        /// </summary>
+        public static Vector3 Bob(float phase, float dip, float sway)
+        {
+            float a = phase * Mathf.PI * 2f;
+            return new Vector3(Mathf.Sin(a) * sway, -dip * 0.5f * (1f - Mathf.Cos(a * 2f)), 0f);
+        }
+
+        /// <summary>
+        /// How strong the bob is (0 = none): speed against the speed a stride is tuned for, up to
+        /// <paramref name="maxBoost"/> times for running, and none in the air.
+        /// </summary>
+        public static float BobStrength(float speed, float fullSpeed, float maxBoost, bool airborne)
+        {
+            if (airborne || fullSpeed <= 0f) return 0f;
+            return Mathf.Clamp(speed / fullSpeed, 0f, Mathf.Max(0f, maxBoost));
+        }
+
         /// <summary>A stride phase that advances with distance walked: one full cycle every two steps.</summary>
         public static float AdvancePhase(float phase, float speed, float stepDistance, float deltaTime)
         {
