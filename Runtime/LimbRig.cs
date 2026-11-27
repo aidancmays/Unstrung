@@ -77,7 +77,9 @@ namespace Unstrung
         [Tooltip("Running bobs up to this many times as hard as a full walk (Full Stride Speed).")]
         [Min(0f)] [SerializeField] float maxBobBoost = 1.5f;
         [Tooltip("How quickly the bob fades in and out as movement starts and stops.")]
-        [Min(0.1f)] [SerializeField] float bobEase = 6f;
+        [Min(0.1f)] [SerializeField] float bobEase = 3f;
+        [Tooltip("Metres walked per dip (one dip every other footstep at a walk). Longer = lazier bob.")]
+        [Min(0.1f)] [SerializeField] float bobCycleLength = 1.4f;
         [Tooltip("Share of the view's bob that hands in view (and a held weapon's anchor) take, so they move a little "
             + "against the view instead of sitting still on screen.")]
         [Range(0f, 1f)] [SerializeField] float viewHandFollow = 0.5f;
@@ -135,6 +137,8 @@ namespace Unstrung
         bool initialised;
         bool airborne;
         float bobStrength;
+        float bobSpeed;
+        float bobPhase;
         Vector3 viewBobOffset;
 
         /// <summary>
@@ -315,10 +319,14 @@ namespace Unstrung
             float stepTime = Mathf.Max(0.05f, current.stepTime);
             airborne = !snap && !GroundWithin(transform.position, up, airborneHeight);
 
-            // Walking bob: dips per footfall and sways per stride, eased in and out, none in the air.
-            float targetStrength = LimbMath.BobStrength(speed, fullStrideSpeed, maxBobBoost, airborne) * bobScale;
+            // Walking bob: its own smooth phase (from a low-passed speed, not the feet's steps), one dip every other
+            // footstep and a sway over two dips, its strength eased in and out, none in the air.
+            bobSpeed = snap ? speed : Mathf.Lerp(bobSpeed, speed, LimbMath.Ease(bobEase, dt));
+            bobPhase = LimbMath.AdvanceBobPhase(bobPhase, bobSpeed, bobCycleLength, dt);
+            float targetStrength = LimbMath.BobStrength(bobSpeed, fullStrideSpeed, maxBobBoost, airborne) * bobScale;
             bobStrength = snap ? targetStrength : Mathf.Lerp(bobStrength, targetStrength, LimbMath.Ease(bobEase, dt));
-            viewBobOffset = LimbMath.Bob(phase, current.viewBob, current.viewSway) * bobStrength;
+            Vector3 bobTarget = LimbMath.Bob(bobPhase, current.viewBob, current.viewSway) * bobStrength;
+            viewBobOffset = snap ? bobTarget : Vector3.Lerp(viewBobOffset, bobTarget, LimbMath.Ease(12f, dt));
             Vector3 modelBob = transform.TransformVector(viewBobOffset * 0.8f);
             StepPair(feet, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
             StepPair(paws, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);

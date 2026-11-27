@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.5.0
+
+- Smoother, lazier walking bob: one dip every other footstep (Bob Cycle Length, default 1.4 m walked per dip) and a
+  sway over two dips, both pure sines (a figure 8, no cusps). The bob has its own phase driven by a low-passed speed,
+  separate from the feet's steps, and the final offset is low-passed too, so steps, speed changes and stances glide.
+  Bob Ease default 3 (was 6); standing View Bob / View Sway defaults 0.02 / 0.01.
+- `LimbMath.Bob` now takes a 0..2 bob phase; `LimbMath.AdvanceBobPhase`.
+
 ## 0.4.0
 
 - Walking bob: each stance's View Bob (dip per footfall) and View Sway (side to side per stride), scaled by speed

@@ -83,16 +83,41 @@ namespace Unstrung.Tests
         }
 
         [Test]
-        public void BobDipsOncePerFootfallAndSwaysOncePerStride()
+        public void BobDipsOncePerCycleAndSwaysOverTwo()
         {
             Assert.That(LimbMath.Bob(0f, 0.03f, 0.01f).magnitude, Is.LessThan(Tolerance), "starts from rest");
-            Assert.AreEqual(-0.03f, LimbMath.Bob(0.25f, 0.03f, 0.01f).y, Tolerance, "first footfall");
-            Assert.AreEqual(-0.03f, LimbMath.Bob(0.75f, 0.03f, 0.01f).y, Tolerance, "second footfall");
-            Assert.AreEqual(0f, LimbMath.Bob(0.5f, 0.03f, 0.01f).y, Tolerance, "up between steps");
-            Assert.AreEqual(0.01f, LimbMath.Bob(0.25f, 0.03f, 0.01f).x, Tolerance, "sway one way...");
-            Assert.AreEqual(-0.01f, LimbMath.Bob(0.75f, 0.03f, 0.01f).x, Tolerance, "...and back");
+            Assert.AreEqual(-0.03f, LimbMath.Bob(0.5f, 0.03f, 0.01f).y, Tolerance, "one dip in the first cycle");
+            Assert.AreEqual(0f, LimbMath.Bob(1f, 0.03f, 0.01f).y, Tolerance, "back up between dips");
+            Assert.AreEqual(-0.03f, LimbMath.Bob(1.5f, 0.03f, 0.01f).y, Tolerance, "one dip in the second");
+            Assert.AreEqual(0.01f, LimbMath.Bob(0.5f, 0.03f, 0.01f).x, Tolerance, "sways one way over the first dip...");
+            Assert.AreEqual(-0.01f, LimbMath.Bob(1.5f, 0.03f, 0.01f).x, Tolerance, "...and back over the second");
             Assert.AreEqual(Vector3.zero, LimbMath.Bob(0.3f, 0f, 0f), "0 amplitude = off");
-            Assert.That(LimbMath.Bob(0.6f, 0.03f, 0.01f).y, Is.LessThanOrEqualTo(0f), "never rises above rest");
+            for (float p = 0f; p < 2f; p += 0.05f)
+                Assert.That(LimbMath.Bob(p, 0.03f, 0.01f).y, Is.LessThanOrEqualTo(Tolerance), "never rises above rest");
+        }
+
+        [Test]
+        public void BobIsSmoothEverywhereIncludingTheWrap()
+        {
+            // No jumps and no cusps: the slope just before a point matches the slope just after it.
+            const float h = 0.001f;
+            foreach (float p in new[] { 0f, 0.25f, 0.5f, 1f, 1.5f, 2f })
+            {
+                Vector3 before = (LimbMath.Bob(p, 0.03f, 0.01f) - LimbMath.Bob(p - h, 0.03f, 0.01f)) / h;
+                Vector3 after = (LimbMath.Bob(p + h, 0.03f, 0.01f) - LimbMath.Bob(p, 0.03f, 0.01f)) / h;
+                Assert.That((before - after).magnitude, Is.LessThan(0.01f), $"slope continuous at {p}");
+            }
+            Assert.That((LimbMath.Bob(1.999f, 0.03f, 0.01f) - LimbMath.Bob(0.001f, 0.03f, 0.01f)).magnitude, Is.LessThan(0.001f),
+                "the wrap from 2 back to 0 is seamless");
+        }
+
+        [Test]
+        public void BobPhaseAdvancesOneDipPerCycleLengthAndWrapsAtTwo()
+        {
+            Assert.AreEqual(1f, LimbMath.AdvanceBobPhase(0f, 1.4f, 1.4f, 1f), Tolerance, "1.4 m walked = one dip");
+            Assert.AreEqual(0.5f, LimbMath.AdvanceBobPhase(1.9f, 1f, 1f, 0.6f), Tolerance, "wraps at 2");
+            Assert.AreEqual(0.7f, LimbMath.AdvanceBobPhase(0.7f, 0f, 1.4f, 1f), Tolerance, "standing still holds it");
+            Assert.AreEqual(0.7f, LimbMath.AdvanceBobPhase(0.7f, -3f, 1.4f, 1f), Tolerance, "never runs backwards");
         }
 
         [Test]

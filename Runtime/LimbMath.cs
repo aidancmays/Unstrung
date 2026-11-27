@@ -74,14 +74,26 @@ namespace Unstrung
         }
 
         /// <summary>
-        /// Walking bob at stride phase <paramref name="phase"/> (one full cycle = two steps): x sways to one side and
-        /// back once per cycle (by <paramref name="sway"/>), y dips once per footfall (twice per cycle, down to
-        /// -<paramref name="dip"/>). Zero at phase 0, so it starts and stops from rest.
+        /// Walking bob at bob phase <paramref name="phase"/> (0..2, see <see cref="AdvanceBobPhase"/>): a smooth dip once
+        /// per cycle (y, down to -<paramref name="dip"/>, i.e. once every other footstep) and a sway to one side and back
+        /// over two cycles (x, by <paramref name="sway"/>), together a lazy figure 8. Pure sines: no cusps anywhere,
+        /// including where the phase wraps, and zero at phase 0 so it starts and stops from rest.
         /// </summary>
         public static Vector3 Bob(float phase, float dip, float sway)
         {
-            float a = phase * Mathf.PI * 2f;
+            float a = phase * Mathf.PI;
             return new Vector3(Mathf.Sin(a) * sway, -dip * 0.5f * (1f - Mathf.Cos(a * 2f)), 0f);
+        }
+
+        /// <summary>
+        /// Advances the bob phase with distance walked: one dip per <paramref name="cycleLength"/> metres, wrapping at 2
+        /// (one full sway). Feed it a smoothed speed so speed changes never jump the phase.
+        /// </summary>
+        public static float AdvanceBobPhase(float phase, float speed, float cycleLength, float deltaTime)
+        {
+            if (cycleLength <= 0f) return phase;
+            phase += Mathf.Max(0f, speed) * Mathf.Max(0f, deltaTime) / cycleLength;
+            return phase - 2f * Mathf.Floor(phase * 0.5f);
         }
 
         /// <summary>
