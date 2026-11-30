@@ -1,3 +1,4 @@
+using System;
 using UnityEngine;
 
 namespace Unstrung
@@ -159,6 +160,12 @@ namespace Unstrung
 
         /// <summary>True while the ground is further below the root than Airborne Height (jumping, falling).</summary>
         public bool Airborne => airborne;
+
+        /// <summary>
+        /// A foot (or, with paw = true, a hand walking as a paw) came down at the end of a step: where, how far it
+        /// stepped (metres, small for an idle shuffle), and whether it was a paw. For footstep sounds and dust.
+        /// </summary>
+        public event Action<Vector3, float, bool> Planted;
 
         public Transform Body => body;
         public Transform Head => head;
@@ -328,8 +335,8 @@ namespace Unstrung
             Vector3 bobTarget = LimbMath.Bob(bobPhase, current.viewBob, current.viewSway) * bobStrength;
             viewBobOffset = snap ? bobTarget : Vector3.Lerp(viewBobOffset, bobTarget, LimbMath.Ease(12f, dt));
             Vector3 modelBob = transform.TransformVector(viewBobOffset * 0.8f);
-            StepPair(feet, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
-            StepPair(paws, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
+            StepPair(feet, false, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
+            StepPair(paws, true, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
             for (int i = 0; i < 2; i++)
                 if (feet[i].part != null)
                     feet[i].part.SetPositionAndRotation(feet[i].planted, feet[i].rotation);
@@ -408,7 +415,7 @@ namespace Unstrung
             }
         }
 
-        void StepPair(Limb[] pair, Vector3 rest, float lift, float stepDistance, float stepHeight, float stepTime, Vector3 up, float dt, bool snap)
+        void StepPair(Limb[] pair, bool paw, Vector3 rest, float lift, float stepDistance, float stepHeight, float stepTime, Vector3 up, float dt, bool snap)
         {
             Vector3 lead = LimbMath.LeadClamped(velocity, stepTime, up, leadScale, maxLead);
             Vector3 homeL = Home(rest, Left, lift, up, lead, out bool groundL);
@@ -462,6 +469,7 @@ namespace Unstrung
                     limb.stepping = false;
                     limb.planted = limb.to;
                     limb.rotation = transform.rotation;
+                    Planted?.Invoke(limb.planted, LimbMath.FlatDistance(limb.from, limb.to, up), paw);
                 }
             }
         }

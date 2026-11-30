@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.0
+
+- `LimbRig.Planted` event: a foot (or a hand walking as a paw) came down at the end of a step, with where, how far it
+  stepped and whether it was a paw. For footstep sounds.
+
 ## 0.5.0
 
 - Smoother, lazier walking bob: one dip every other footstep (Bob Cycle Length, default 1.4 m walked per dip) and a
