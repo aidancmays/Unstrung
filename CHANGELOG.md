@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.7.0
+
+- `LimbRig.Frame`: pose in a child frame instead of the rig's own transform (null = own transform), so a tilted
+  frame poses the character lying at an angle while the root stays upright.
+
 ## 0.6.0
 
 - `LimbRig.Planted` event: a foot (or a hand walking as a paw) came down at the end of a step, with where, how far it

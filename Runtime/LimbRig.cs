@@ -181,6 +181,19 @@ namespace Unstrung
             set => aim = value;
         }
 
+        /// <summary>
+        /// The frame the rig poses in (its position, up and facing). Null (the default) is the rig's own transform. Point
+        /// it at a child that tilts to pose the character lying at an angle (crawling up a slope or along a twisted
+        /// passage) while the root stays upright.
+        /// </summary>
+        public Transform Frame
+        {
+            get => frame != null ? frame : transform;
+            set => frame = value;
+        }
+
+        Transform frame;
+
         /// <summary>The stance the rig eases into. Null keeps the current pose.</summary>
         public StancePose Stance
         {
@@ -267,16 +280,16 @@ namespace Unstrung
         {
             current = stance != null ? stance.Pose : PoseData.Standing;
             hasCurrent = true;
-            lastRoot = transform.position;
+            lastRoot = Frame.position;
             velocity = Vector3.zero;
             idleTime = 0f;
-            Vector3 up = transform.up;
+            Vector3 up = Frame.up;
             for (int i = 0; i < 2; i++)
             {
                 SnapLimb(ref feet[i], current.foot, current.foot.y, up);
                 SnapLimb(ref paws[i], current.hand, 0.04f, up);
-                freeHands[i] = transform.TransformPoint(LimbMath.Side(current.hand, feet[i].side));
-                freeHandRotations[i] = transform.rotation;
+                freeHands[i] = Frame.TransformPoint(LimbMath.Side(current.hand, feet[i].side));
+                freeHandRotations[i] = Frame.rotation;
                 goals[i].weight = goals[i].active ? 1f : 0f;
             }
             Pose(0f, true);
@@ -285,7 +298,7 @@ namespace Unstrung
         void SnapLimb(ref Limb limb, Vector3 rest, float lift, Vector3 up)
         {
             limb.planted = Home(rest, limb.side, lift, up, Vector3.zero, out limb.grounded);
-            limb.rotation = transform.rotation;
+            limb.rotation = Frame.rotation;
             limb.stepping = false;
             limb.t = 0f;
         }
@@ -296,7 +309,7 @@ namespace Unstrung
             float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
-            Vector3 root = transform.position;
+            Vector3 root = Frame.position;
             if ((root - lastRoot).sqrMagnitude > snapDistance * snapDistance)
             {
                 Snap();
@@ -313,7 +326,7 @@ namespace Unstrung
 
         void Pose(float dt, bool snap)
         {
-            Vector3 up = transform.up;
+            Vector3 up = Frame.up;
             float speed = Vector3.ProjectOnPlane(velocity, up).magnitude;
             float stride = LimbMath.Stride(speed, fullStrideSpeed);
             phase = LimbMath.AdvancePhase(phase, speed, Mathf.Max(0.05f, current.stepDistance), dt);
@@ -324,7 +337,7 @@ namespace Unstrung
             // Feet, then hands planted as paws (their pose is kept up to date even while they float, so crawling
             // starts from where they are).
             float stepTime = Mathf.Max(0.05f, current.stepTime);
-            airborne = !snap && !GroundWithin(transform.position, up, airborneHeight);
+            airborne = !snap && !GroundWithin(Frame.position, up, airborneHeight);
 
             // Walking bob: its own smooth phase (from a low-passed speed, not the feet's steps), one dip every other
             // footstep and a sway over two dips, its strength eased in and out, none in the air.
@@ -334,7 +347,7 @@ namespace Unstrung
             bobStrength = snap ? targetStrength : Mathf.Lerp(bobStrength, targetStrength, LimbMath.Ease(bobEase, dt));
             Vector3 bobTarget = LimbMath.Bob(bobPhase, current.viewBob, current.viewSway) * bobStrength;
             viewBobOffset = snap ? bobTarget : Vector3.Lerp(viewBobOffset, bobTarget, LimbMath.Ease(12f, dt));
-            Vector3 modelBob = transform.TransformVector(viewBobOffset * 0.8f);
+            Vector3 modelBob = Frame.TransformVector(viewBobOffset * 0.8f);
             StepPair(feet, false, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
             StepPair(paws, true, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
             for (int i = 0; i < 2; i++)
@@ -342,13 +355,13 @@ namespace Unstrung
                     feet[i].part.SetPositionAndRotation(feet[i].planted, feet[i].rotation);
 
             // Body.
-            Vector3 localVelocity = transform.InverseTransformDirection(velocity);
+            Vector3 localVelocity = Frame.InverseTransformDirection(velocity);
             float leanPitch = Mathf.Clamp(localVelocity.z * current.leanPerSpeed, -15f, 15f);
             float leanRoll = Mathf.Clamp(-localVelocity.x * current.leanPerSpeed, -15f, 15f);
             if (body != null)
             {
-                Vector3 bodyTarget = transform.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob + modelBob * 0.7f;
-                Quaternion bodyRotation = transform.rotation * Quaternion.Euler(current.bodyPitch + leanPitch, 0f, leanRoll);
+                Vector3 bodyTarget = Frame.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob + modelBob * 0.7f;
+                Quaternion bodyRotation = Frame.rotation * Quaternion.Euler(current.bodyPitch + leanPitch, 0f, leanRoll);
                 float k = snap ? 1f : LimbMath.Ease(bodyFollow, dt);
                 body.SetPositionAndRotation(Vector3.Lerp(body.position, bodyTarget, k), Quaternion.Slerp(body.rotation, bodyRotation, k));
                 body.localScale = Vector3.Scale(bodyBaseScale, current.bodyScale);
@@ -358,14 +371,14 @@ namespace Unstrung
             float aimPitch = 0f, aimYaw = 0f;
             if (aim != null)
             {
-                Vector3 look = transform.InverseTransformDirection(aim.forward);
+                Vector3 look = Frame.InverseTransformDirection(aim.forward);
                 aimPitch = LimbMath.PitchOf(look);
                 aimYaw = Mathf.Clamp(LimbMath.YawOf(look), -maxHeadYaw, maxHeadYaw);
             }
             if (head != null)
             {
-                Vector3 headTarget = transform.TransformPoint(current.head) + up * (bob * 0.6f) + modelBob;
-                Quaternion headRotation = transform.rotation
+                Vector3 headTarget = Frame.TransformPoint(current.head) + up * (bob * 0.6f) + modelBob;
+                Quaternion headRotation = Frame.rotation
                     * Quaternion.Euler(aimPitch * current.aimFollow + current.headPitch, aimYaw * current.aimFollow, 0f);
                 float k = snap ? 1f : LimbMath.Ease(headFollow, dt);
                 head.SetPositionAndRotation(Vector3.Lerp(head.position, headTarget, k), Quaternion.Slerp(head.rotation, headRotation, k));
@@ -373,7 +386,7 @@ namespace Unstrung
 
             // Hands.
             float swing = Mathf.Sin(phase * twoPi) * current.handSwing * stride;
-            Vector3 bodyCentre = body != null ? body.position : transform.TransformPoint(new Vector3(0f, current.bodyHeight, 0f));
+            Vector3 bodyCentre = body != null ? body.position : Frame.TransformPoint(new Vector3(0f, current.bodyHeight, 0f));
             for (int i = 0; i < 2; i++)
             {
                 Transform hand = i == 0 ? leftHand : rightHand;
@@ -382,8 +395,8 @@ namespace Unstrung
 
                 // Floating at the body's sides, swinging against the feet (right hand forward with the left foot).
                 Vector3 rest = LimbMath.Side(current.hand, side) + new Vector3(0f, Mathf.Sin(Time.time * 1.7f + i) * 0.01f, -side * swing);
-                Vector3 air = transform.TransformPoint(rest);
-                Quaternion airRotation = transform.rotation * Quaternion.Euler(aimPitch * 0.3f, 0f, -side * restRoll);
+                Vector3 air = Frame.TransformPoint(rest);
+                Quaternion airRotation = Frame.rotation * Quaternion.Euler(aimPitch * 0.3f, 0f, -side * restRoll);
                 if (viewHands > 0f && aim != null)
                 {
                     // One shared bob for both hands in view (and, through HeldBob, a held weapon and the hand on it).
@@ -435,10 +448,10 @@ namespace Unstrung
                 if (!grounded)
                 {
                     // In the air (jumping, falling): tucked in under the body, no lead, so they don't swing out ahead.
-                    Vector3 hang = transform.TransformPoint(LimbMath.Tucked(LimbMath.Side(new Vector3(rest.x, 0f, rest.z), limb.side), airTuck, airLift));
+                    Vector3 hang = Frame.TransformPoint(LimbMath.Tucked(LimbMath.Side(new Vector3(rest.x, 0f, rest.z), limb.side), airTuck, airLift));
                     limb.stepping = false;
                     limb.planted = Vector3.Lerp(limb.planted, hang, LimbMath.Ease(14f, dt));
-                    limb.rotation = Quaternion.Slerp(limb.rotation, transform.rotation, LimbMath.Ease(12f, dt));
+                    limb.rotation = Quaternion.Slerp(limb.rotation, Frame.rotation, LimbMath.Ease(12f, dt));
                     limb.grounded = false;
                     continue;
                 }
@@ -463,12 +476,12 @@ namespace Unstrung
                 limb.to = home;
                 limb.t += dt / stepTime;
                 limb.planted = LimbMath.StepPoint(limb.from, limb.to, limb.t, stepHeight, up);
-                limb.rotation = Quaternion.Slerp(limb.fromRotation, transform.rotation, Mathf.Clamp01(limb.t));
+                limb.rotation = Quaternion.Slerp(limb.fromRotation, Frame.rotation, Mathf.Clamp01(limb.t));
                 if (limb.t >= 1f)
                 {
                     limb.stepping = false;
                     limb.planted = limb.to;
-                    limb.rotation = transform.rotation;
+                    limb.rotation = Frame.rotation;
                     Planted?.Invoke(limb.planted, LimbMath.FlatDistance(limb.from, limb.to, up), paw);
                 }
             }
@@ -489,7 +502,7 @@ namespace Unstrung
         {
             Vector3 flat = LimbMath.Side(rest, side);
             flat.y = 0f;
-            Vector3 point = transform.TransformPoint(flat) + lead;
+            Vector3 point = Frame.TransformPoint(flat) + lead;
             int count = Physics.RaycastNonAlloc(point + up * groundProbe, -up, hits, groundProbe * 2f, groundMask, QueryTriggerInteraction.Ignore);
             float best = float.MaxValue;
             grounded = false;
