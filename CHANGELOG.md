@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.8.0
+
+- `HandGrip`: a jointed floating hand that closes its fingers and thumb round whatever it holds, with no hand-made poses
+  (each bone is a capsule, each joint bends until it touches). Also relaxed, fist, hooked and flat poses, and `Seat`,
+  which places the palm on a handle of any thickness.
+- `GripSurface`: the drawn meshes or the colliders near a hand, with distances and rays in the hand's space.
+
 ## 0.7.0
 
 - `LimbRig.Frame`: pose in a child frame instead of the rig's own transform (null = own transform), so a tilted

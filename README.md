@@ -36,3 +36,11 @@ one small stance value) and let every machine run the rig locally.
 
 `LimbMath` (step arcs, which foot steps, lead, stride phase, aim pitch/yaw, reach clamping) and `PoseData.Lerp` are
 free of scene state and covered by the EditMode tests.
+
+## Hands that grip
+
+`HandGrip` goes on a jointed hand (palm -Y, fingers +Z, every joint's bone along its own +Z). Fill a `GripSurface` with
+the drawn meshes or colliders of what is held, for the pose the hand will hold at, then call `Close(surface)`: each
+joint bends until it touches, and the thumb comes round the far side. `Seat` places the palm on a handle of any
+thickness. `Relax`, `Fist`, `Hook` and `Flat` are for hands holding nothing solid. Call `Close` when what is held or how
+it is held changes, not every frame. Meshes need Read/Write on in a build, or they count as their bounding box.
