@@ -32,6 +32,13 @@ demand.
 Set `LimbRig.Treadmill` to a velocity and the character walks at that speed without going anywhere (a character screen).
 For a jump, point `Frame` at a child transform and raise it. Set both back when done.
 
+## Arms and legs that aren't drawn
+
+Add `LimbJoints` beside the rig and it works out the shoulder, elbow, hip and knee each hand and foot would hang from,
+after the rig has moved them. With Connected above 0 the body turns, leans and shifts as if it hung on them; hands and
+feet still go as far as they are sent. Read `Arm(side)` and `Leg(side)` to turn a sleeve or a thigh, or
+to drive a skinned mesh. Set the shoulder, hip and bone lengths to suit the character (gizmos show them when selected).
+
 ## Networking
 
 The rig only reads the root's movement, the aim and the stance, so in a networked game sync those (a transform and

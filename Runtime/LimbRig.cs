@@ -194,6 +194,48 @@ namespace Unstrung
 
         Transform frame;
 
+        Vector3 bodyRest, headRest, offsetShift, offsetPivot;
+        Quaternion bodyRestRotation = Quaternion.identity, offsetTurn = Quaternion.identity;
+
+        /// <summary>Where the pose alone puts the body, before <see cref="SetBodyOffset"/>.</summary>
+        public Vector3 BodyRest => bodyRest;
+        public Quaternion BodyRestRotation => bodyRestRotation;
+
+        /// <summary>
+        /// Moves and turns the body (and carries the head along) on top of its pose, from the next frame until set again:
+        /// <paramref name="turn"/> is in world space, about <paramref name="pivot"/> in the body's space (the hips, say).
+        /// Hands and feet stay where they are.
+        /// </summary>
+        public void SetBodyOffset(Vector3 shift, Quaternion turn, Vector3 pivot)
+        {
+            offsetShift = shift;
+            offsetTurn = turn;
+            offsetPivot = pivot;
+        }
+
+        readonly Vector3[] footTilt = new Vector3[2];
+
+        /// <summary>
+        /// Tips a foot (Left or Right) on top of its step, from the next frame until set again: degrees forward (heel up)
+        /// and sideways, about a point <paramref name="edge"/> metres ahead of its pivot (the toe, or the heel behind it).
+        /// </summary>
+        public void SetFootTilt(int side, float forward, float sideways, float edge) =>
+            footTilt[Index(side)] = new Vector3(forward, sideways, edge);
+
+        /// <summary>Where a foot (Left or Right) is standing or stepping, before <see cref="SetFootTilt"/>.</summary>
+        public Vector3 FootRest(int side) => feet[Index(side)].planted;
+        public Quaternion FootRestRotation(int side) => feet[Index(side)].rotation;
+
+        /// <summary>Where a hand (Left or Right) rests in the current pose, with no swing, step or goal (world space).</summary>
+        public Vector3 HandRest(int side) => Frame.TransformPoint(LimbMath.Side(Current.hand, side));
+
+        /// <summary>How far a foot (Left or Right) is off the ground in a step, 0..1 of a full step's height.</summary>
+        public float FootLift(int side)
+        {
+            ref Limb foot = ref feet[Index(side)];
+            return foot.stepping ? LimbMath.StepArc(foot.t) : 0f;
+        }
+
         /// <summary>
         /// Walks on the spot: the velocity (world space) the character should look like it is moving at while its root
         /// stays put. The ground slides away under the feet as on a treadmill, so stride, lean and bob are the ones real
@@ -361,18 +403,27 @@ namespace Unstrung
             StepPair(paws, true, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
             for (int i = 0; i < 2; i++)
                 if (feet[i].part != null)
-                    feet[i].part.SetPositionAndRotation(feet[i].planted, feet[i].rotation);
+                {
+                    // Tipped about the toe or heel, so what touches the ground stays put.
+                    Quaternion tilt = Quaternion.Euler(footTilt[i].x, 0f, footTilt[i].y);
+                    Vector3 edge = new Vector3(0f, 0f, footTilt[i].z);
+                    feet[i].part.SetPositionAndRotation(feet[i].planted + feet[i].rotation * (edge - tilt * edge), feet[i].rotation * tilt);
+                }
 
             // Body.
             Vector3 localVelocity = Frame.InverseTransformDirection(velocity);
             float leanPitch = Mathf.Clamp(localVelocity.z * current.leanPerSpeed, -15f, 15f);
             float leanRoll = Mathf.Clamp(-localVelocity.x * current.leanPerSpeed, -15f, 15f);
+            Vector3 pivot = Vector3.zero;
             if (body != null)
             {
                 Vector3 bodyTarget = Frame.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob + modelBob * 0.7f;
                 Quaternion bodyRotation = Frame.rotation * Quaternion.Euler(current.bodyPitch + leanPitch, 0f, leanRoll);
                 float k = snap ? 1f : LimbMath.Ease(bodyFollow, dt);
-                body.SetPositionAndRotation(Vector3.Lerp(body.position, bodyTarget, k), Quaternion.Slerp(body.rotation, bodyRotation, k));
+                bodyRest = Vector3.Lerp(bodyRest, bodyTarget, k);
+                bodyRestRotation = Quaternion.Slerp(bodyRestRotation, bodyRotation, k);
+                pivot = bodyRest + bodyRestRotation * offsetPivot;
+                body.SetPositionAndRotation(Offset(bodyRest, pivot), offsetTurn * bodyRestRotation);
                 body.localScale = Vector3.Scale(bodyBaseScale, current.bodyScale);
             }
 
@@ -390,12 +441,13 @@ namespace Unstrung
                 Quaternion headRotation = Frame.rotation
                     * Quaternion.Euler(aimPitch * current.aimFollow + current.headPitch, aimYaw * current.aimFollow, 0f);
                 float k = snap ? 1f : LimbMath.Ease(headFollow, dt);
-                head.SetPositionAndRotation(Vector3.Lerp(head.position, headTarget, k), Quaternion.Slerp(head.rotation, headRotation, k));
+                headRest = Vector3.Lerp(headRest, headTarget, k);
+                head.SetPositionAndRotation(body != null ? Offset(headRest, pivot) : headRest, Quaternion.Slerp(head.rotation, headRotation, k));
             }
 
             // Hands.
             float swing = Mathf.Sin(phase * twoPi) * current.handSwing * stride;
-            Vector3 bodyCentre = body != null ? body.position : Frame.TransformPoint(new Vector3(0f, current.bodyHeight, 0f));
+            Vector3 bodyCentre = body != null ? bodyRest : Frame.TransformPoint(new Vector3(0f, current.bodyHeight, 0f));
             for (int i = 0; i < 2; i++)
             {
                 Transform hand = i == 0 ? leftHand : rightHand;
@@ -436,6 +488,8 @@ namespace Unstrung
                 hand.SetPositionAndRotation(position, rotation);
             }
         }
+
+        Vector3 Offset(Vector3 point, Vector3 pivot) => pivot + offsetTurn * (point - pivot) + offsetShift;
 
         void StepPair(Limb[] pair, bool paw, Vector3 rest, float lift, float stepDistance, float stepHeight, float stepTime, Vector3 up, float dt, bool snap)
         {

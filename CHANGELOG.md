@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.10.0
+
+- `LimbJoints`: the shoulder, elbow, wrist, hip, knee and ankle the floating parts would hang from, solved every frame from
+  where the rig put them. For turning sleeves and thighs or driving a skinned mesh. Draws itself when selected.
+  With Connected above 0 the body also turns, leans and shifts with its hidden limbs. Reach is never limited by it.
+- `LimbRig.SetBodyOffset`: moves the body (and head) on top of its pose. Also `BodyRest`, `HandRest`, `FootLift`.
+- Feet roll over the toe and heel toward the hidden knee (`LimbJoints` Foot Roll, `LimbRig.SetFootTilt`).
+- `LimbSolver`: the two-bone solve behind it, free of scene state.
+
 ## 0.9.0
 
 - `LimbRig.Treadmill`: walks on the spot at a given velocity while the root stays put, for character screens and menus.
