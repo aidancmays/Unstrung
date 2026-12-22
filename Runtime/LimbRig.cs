@@ -380,7 +380,12 @@ namespace Unstrung
             Vector3 up = Frame.up;
             float speed = Vector3.ProjectOnPlane(velocity, up).magnitude;
             float stride = LimbMath.Stride(speed, fullStrideSpeed);
-            phase = LimbMath.AdvancePhase(phase, speed, Mathf.Max(0.05f, current.stepDistance), dt);
+            // Arms and bob keep time with the feet: a faster run is longer steps, not more of them.
+            if (feet[0].stepping != feet[1].stepping)
+            {
+                ref Limb step = ref feet[feet[0].stepping ? 0 : 1];
+                phase = LimbMath.FollowPhase(phase, LimbMath.StepPhase(step.side, step.t), 4f * dt);
+            }
             idleTime = speed < 0.1f ? idleTime + dt : 0f;
             float twoPi = Mathf.PI * 2f;
             float bob = Mathf.Sin(phase * twoPi * 2f) * current.bob * stride;
@@ -390,7 +395,7 @@ namespace Unstrung
             float stepTime = Mathf.Max(0.05f, current.stepTime);
             airborne = !snap && !GroundWithin(Frame.position, up, airborneHeight);
 
-            // Walking bob: its own smooth phase (from a low-passed speed, not the feet's steps), one dip every other
+            // The view's walking bob: its own smooth phase (from a low-passed speed, not the feet's steps), one dip every other
             // footstep and a sway over two dips, its strength eased in and out, none in the air.
             bobSpeed = snap ? speed : Mathf.Lerp(bobSpeed, speed, LimbMath.Ease(bobEase, dt));
             bobPhase = LimbMath.AdvanceBobPhase(bobPhase, bobSpeed, bobCycleLength, dt);
@@ -398,7 +403,8 @@ namespace Unstrung
             bobStrength = snap ? targetStrength : Mathf.Lerp(bobStrength, targetStrength, LimbMath.Ease(bobEase, dt));
             Vector3 bobTarget = LimbMath.Bob(bobPhase, current.viewBob, current.viewSway) * bobStrength;
             viewBobOffset = snap ? bobTarget : Vector3.Lerp(viewBobOffset, bobTarget, LimbMath.Ease(12f, dt));
-            Vector3 modelBob = Frame.TransformVector(viewBobOffset * 0.8f);
+            // The body and head dip after each footfall and sway over the foot that stands, in time with the body's bob.
+            Vector3 modelBob = Frame.TransformVector(LimbMath.Bob(Mathf.Repeat(phase - 0.125f, 1f) * 2f, current.viewBob, current.viewSway) * (bobStrength * 0.8f));
             StepPair(feet, false, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
             StepPair(paws, true, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
             for (int i = 0; i < 2; i++)

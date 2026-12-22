@@ -143,9 +143,10 @@ namespace Unstrung.Tests
         public void PhaseAdvancesWithDistanceAndWraps()
         {
             // 4 step distances = one cycle.
-            Assert.AreEqual(0.25f, LimbMath.AdvancePhase(0f, 1f, 0.25f, 0.25f), Tolerance);
-            Assert.AreEqual(0.1f, LimbMath.AdvancePhase(0.9f, 1f, 0.25f, 0.2f), Tolerance);
-            Assert.AreEqual(0.3f, LimbMath.AdvancePhase(0.3f, 0f, 0.25f, 1f), Tolerance, "standing still holds the phase");
+            Assert.AreEqual(0.25f, LimbMath.StepPhase(1, 1f), Tolerance, "right lands");
+            Assert.AreEqual(0.75f, LimbMath.StepPhase(1, 0f), Tolerance, "and lifts as the left lands");
+            Assert.AreEqual(0.1f, LimbMath.FollowPhase(0.9f, 0.1f, 0.5f), Tolerance);
+            Assert.AreEqual(0.3f, LimbMath.FollowPhase(0.3f, 0.2f, 1f), Tolerance, "never back");
         }
 
         [Test]

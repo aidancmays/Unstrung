@@ -106,12 +106,18 @@ namespace Unstrung
             return Mathf.Clamp(speed / fullSpeed, 0f, Mathf.Max(0f, maxBoost));
         }
 
-        /// <summary>A stride phase that advances with distance walked: one full cycle every two steps.</summary>
-        public static float AdvancePhase(float phase, float speed, float stepDistance, float deltaTime)
+        /// <summary>
+        /// The stride phase (0..1, two steps) that goes with a foot <paramref name="t"/> of the way through its step: the
+        /// right foot lands at 0.25 and the left at 0.75, so arms and bob keep time with the feet at any speed.
+        /// </summary>
+        public static float StepPhase(int side, float t) =>
+            Mathf.Repeat((side > 0 ? 0.25f : 0.75f) - 0.5f * (1f - Mathf.Clamp01(t)), 1f);
+
+        /// <summary>Moves the stride phase forward (never back) to <paramref name="target"/>, by at most <paramref name="most"/>.</summary>
+        public static float FollowPhase(float phase, float target, float most)
         {
-            if (stepDistance <= 0f) return phase;
-            phase += speed * deltaTime / (stepDistance * 4f);
-            return phase - Mathf.Floor(phase);
+            float ahead = Mathf.Repeat(target - phase + 0.25f, 1f) - 0.25f;
+            return Mathf.Repeat(phase + Mathf.Clamp(ahead, 0f, most), 1f);
         }
 
         /// <summary>

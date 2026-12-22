@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.1
+
+- `LimbRig`: arm swing and body bob keep time with the feet at any speed (one dip a footstep, one arm swing every two). They
+  went with distance before, so a sprint bobbed more often than it stepped. The first-person view bob is unchanged.
+- `LimbMath.StepPhase` and `FollowPhase` replace `AdvancePhase`.
+
 ## 0.10.0
 
 - `LimbJoints`: the shoulder, elbow, wrist, hip, knee and ankle the floating parts would hang from, solved every frame from

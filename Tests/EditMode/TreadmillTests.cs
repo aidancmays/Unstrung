@@ -77,6 +77,27 @@ namespace Unstrung.Tests
             Assert.That(rig.Velocity.magnitude, Is.LessThan(0.01f));
         }
 
+        [TestCase(2.4f)]
+        [TestCase(3.9f)]
+        public void TheBodyDipsOnceAndAnArmSwingsForwardForEachFootstep(float speed)
+        {
+            rig.Treadmill = Vector3.forward * speed;
+            Run(2f);
+            steps = 0;
+            int dips = 0, swings = 0;
+            float y = rig.BodyRest.y, z = rig.LeftHand.position.z, dy = 0f, dz = 0f;
+            for (int i = 0; i < 600; i++)
+            {
+                rig.Advance(Dt);
+                float ny = rig.BodyRest.y - y, nz = rig.LeftHand.position.z - z;
+                if (dy < 0f && ny >= 0f) dips++;
+                if (dz > 0f && nz <= 0f) swings++;
+                y += ny; z += nz; dy = ny; dz = nz;
+            }
+            Assert.That(dips, Is.EqualTo(steps).Within(2), "dips");
+            Assert.That(swings * 2, Is.EqualTo(steps).Within(3), "swings");
+        }
+
         [Test]
         public void WalksTheSameAsRealMovement()
         {
