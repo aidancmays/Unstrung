@@ -8,7 +8,8 @@ namespace Unstrung
     /// joints, each bone a capsule. <see cref="Close"/> starts from an open hand and bends each joint, knuckle first,
     /// until that bone or one beyond it touches the <see cref="GripSurface"/>. The thumb comes round from the other side
     /// and keeps the angle that gets it furthest round; something too big for that gets the thumb spread over its side.
-    /// <see cref="Relax"/>, <see cref="Fist"/>, <see cref="Hook"/> and <see cref="Flat"/> are for hands holding nothing
+    /// <see cref="Relax"/>, <see cref="Fist"/>, <see cref="Hook"/>, <see cref="Flat"/>,
+    /// <see cref="Point"/>, <see cref="ThumbUp"/> and <see cref="Curl"/> are for hands holding nothing
     /// solid. The joints ease to each new pose. Goes on the hand's root: palm down (-Y), fingers forward (+Z), thumb on
     /// the inside; every joint rests with its bone along its own +Z.
     /// </summary>
@@ -152,6 +153,31 @@ namespace Unstrung
             var empty = emptySurface ??= new GripSurface();
             if (thumb.bones == null || thumb.bones.Length != 3) return;
             CloseThumb(empty);
+        }
+
+        /// <summary>The first finger out straight, the others closed with the thumb over them.</summary>
+        public void Point()
+        {
+            Fist();
+            if (fingers.Length > 0) Straighten(0);
+        }
+
+        /// <summary>A closed hand with the thumb out straight, away from the palm's inner side.</summary>
+        public void ThumbUp() => Set(Closed, 90f, 0f, 0f);
+
+        /// <summary>Every finger bent together: 0 = straight, 1 = closed. The thumb stays out beside the palm.</summary>
+        public void Curl(float amount)
+        {
+            amount = Mathf.Clamp01(amount);
+            for (int i = 0; i < curled.Length; i++) curled[i] = Mathf.Lerp(Flattened[i], Closed[i], amount);
+            Set(curled, 42f, 4f, 2f);
+        }
+
+        readonly float[] curled = new float[3];
+
+        void Straighten(int f)
+        {
+            for (int i = 0; i < targets[f].Length; i++) targets[f][i] = Flex(Flattened[Mathf.Min(i, Flattened.Length - 1)]);
         }
 
         GripSurface emptySurface;

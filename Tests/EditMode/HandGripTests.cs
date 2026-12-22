@@ -116,5 +116,49 @@ namespace Unstrung.Tests
             Vector3 origin = hand.Seat(surface, Vector3.zero, Quaternion.identity);
             Assert.AreEqual(0f, Vector3.Distance(origin + hand.Palm, new Vector3(0f, 0.02f, 0f)), 1e-4f);
         }
+
+        Vector3 Tip(string finger) => root.transform.InverseTransformPoint(Joint(finger + 2).TransformPoint(0f, 0f, 0.02f));
+
+        Transform Joint(string name)
+        {
+            foreach (var t in root.GetComponentsInChildren<Transform>())
+                if (t.name == name) return t;
+            return null;
+        }
+
+        [Test]
+        public void PointsWithTheFirstFingerOnly()
+        {
+            Build(1);
+            hand.Point();
+            hand.Apply();
+            Assert.That(Tip("Index").z, Is.GreaterThan(0.13f));
+            Assert.That(Tip("Middle").z, Is.LessThan(0.09f));
+            Assert.That(Tip("Ring").z, Is.LessThan(0.09f));
+        }
+
+        [TestCase(1)]
+        [TestCase(-1)]
+        public void ThumbUpSticksOutOnTheInside(int side)
+        {
+            Build(side);
+            hand.ThumbUp();
+            hand.Apply();
+            Assert.That(Tip("Thumb").x * -side, Is.GreaterThan(0.11f));
+            Assert.That(Tip("Index").z, Is.LessThan(0.09f));
+        }
+
+        [Test]
+        public void CurlGoesFromStraightToClosed()
+        {
+            Build(1);
+            hand.Curl(0f);
+            hand.Apply();
+            float straight = Tip("Middle").z;
+            hand.Curl(1f);
+            hand.Apply();
+            Assert.That(straight, Is.GreaterThan(0.13f));
+            Assert.That(Tip("Middle").z, Is.LessThan(0.09f));
+        }
     }
 }

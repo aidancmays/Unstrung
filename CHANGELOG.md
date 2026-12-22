@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.11.0
+
+- `HandGrip.Point`, `ThumbUp` and `Curl(amount)`: poses for hand signals.
+
 ## 0.10.1
 
 - `LimbRig`: arm swing and body bob keep time with the feet at any speed (one dip a footstep, one arm swing every two). They
