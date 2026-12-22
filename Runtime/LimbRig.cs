@@ -194,6 +194,13 @@ namespace Unstrung
 
         Transform frame;
 
+        /// <summary>
+        /// Walks on the spot: the velocity (world space) the character should look like it is moving at while its root
+        /// stays put. The ground slides away under the feet as on a treadmill, so stride, lean and bob are the ones real
+        /// movement gives. Zero (the default) = off. For previews: a character screen, a menu.
+        /// </summary>
+        public Vector3 Treadmill { get; set; }
+
         /// <summary>The stance the rig eases into. Null keeps the current pose.</summary>
         public StancePose Stance
         {
@@ -303,10 +310,12 @@ namespace Unstrung
             limb.t = 0f;
         }
 
-        void LateUpdate()
+        void LateUpdate() => Advance(Time.deltaTime);
+
+        /// <summary>Moves the rig on by some seconds. Called every frame; only call it yourself outside Play mode.</summary>
+        public void Advance(float dt)
         {
             if (!initialised) Initialise();
-            float dt = Time.deltaTime;
             if (dt <= 0f) return;
 
             Vector3 root = Frame.position;
@@ -315,7 +324,7 @@ namespace Unstrung
                 Snap();
                 return;
             }
-            velocity = Vector3.Lerp(velocity, (root - lastRoot) / dt, LimbMath.Ease(12f, dt));
+            velocity = Vector3.Lerp(velocity, (root - lastRoot) / dt + Treadmill, LimbMath.Ease(12f, dt));
             lastRoot = root;
 
             if (stance != null)
@@ -434,6 +443,15 @@ namespace Unstrung
             Vector3 homeL = Home(rest, Left, lift, up, lead, out bool groundL);
             Vector3 homeR = Home(rest, Right, lift, up, lead, out bool groundR);
             if (snap) return;
+
+            // On a treadmill, what stands on the ground goes with it.
+            Vector3 slide = Vector3.ProjectOnPlane(Treadmill, up) * -dt;
+            if (!airborne && slide != Vector3.zero)
+                for (int i = 0; i < 2; i++)
+                {
+                    pair[i].planted += slide;
+                    pair[i].from += slide;
+                }
 
             // Standing still a while, small leftovers shuffle back into place.
             float threshold = idleTime > settleDelay ? Mathf.Min(settleDistance, stepDistance) : stepDistance;

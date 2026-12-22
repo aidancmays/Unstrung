@@ -1,0 +1,97 @@
+using NUnit.Framework;
+using UnityEngine;
+
+namespace Unstrung.Tests
+{
+    public class TreadmillTests
+    {
+        // Far from anything in an open scene.
+        static readonly Vector3 Place = new Vector3(0f, 4000f, 0f);
+        const float Dt = 1f / 60f;
+
+        GameObject ground, character;
+        LimbRig rig;
+        int steps;
+
+        [SetUp]
+        public void SetUp()
+        {
+            ground = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            ground.transform.position = Place + Vector3.down * 0.5f;
+            ground.transform.localScale = new Vector3(20f, 1f, 20f);
+            character = new GameObject("Character");
+            character.transform.position = Place;
+            rig = character.AddComponent<LimbRig>();
+            var so = new UnityEditor.SerializedObject(rig);
+            foreach (string part in new[] { "body", "head", "leftHand", "rightHand", "leftFoot", "rightFoot" })
+            {
+                var t = new GameObject(part).transform;
+                t.SetParent(character.transform, false);
+                so.FindProperty(part).objectReferenceValue = t;
+            }
+            so.ApplyModifiedPropertiesWithoutUndo();
+            Physics.SyncTransforms();
+            steps = 0;
+            rig.Planted += (at, far, paw) => { if (!paw && far > 0.06f) steps++; };
+            Run(0.5f);
+        }
+
+        [TearDown]
+        public void TearDown()
+        {
+            Object.DestroyImmediate(character);
+            Object.DestroyImmediate(ground);
+        }
+
+        void Run(float seconds)
+        {
+            for (float t = 0f; t < seconds; t += Dt) rig.Advance(Dt);
+        }
+
+        [Test]
+        public void FeetStepButStayUnderACharacterThatGoesNowhere()
+        {
+            Assert.AreEqual(0, steps, "standing still");
+            rig.Treadmill = Vector3.forward * 2.4f;
+            for (int i = 0; i < 180; i++)
+            {
+                rig.Advance(Dt);
+                Assert.That(Mathf.Abs(rig.LeftFoot.position.z), Is.LessThan(1f));
+                Assert.That(Mathf.Abs(rig.RightFoot.position.z), Is.LessThan(1f));
+            }
+            Assert.That(steps, Is.GreaterThan(4));
+            Assert.That(rig.Velocity.z, Is.EqualTo(2.4f).Within(0.01f));
+            Assert.AreEqual(Place, character.transform.position);
+        }
+
+        [Test]
+        public void StandsStillAgainWhenItStops()
+        {
+            rig.Treadmill = Vector3.forward * 2.4f;
+            Run(2f);
+            rig.Treadmill = Vector3.zero;
+            Run(2f);
+            int before = steps;
+            Run(1f);
+            Assert.AreEqual(before, steps);
+            Assert.That(rig.Velocity.magnitude, Is.LessThan(0.01f));
+        }
+
+        [Test]
+        public void WalksTheSameAsRealMovement()
+        {
+            rig.Treadmill = Vector3.forward * 2.4f;
+            Run(3f);
+            int onTheSpot = steps;
+            rig.Treadmill = Vector3.zero;
+            Run(1f);
+            steps = 0;
+            for (float t = 0f; t < 3f; t += Dt)
+            {
+                character.transform.position += Vector3.forward * (2.4f * Dt);
+                rig.Advance(Dt);
+            }
+            Assert.That(steps, Is.EqualTo(onTheSpot).Within(1));
+        }
+    }
+}

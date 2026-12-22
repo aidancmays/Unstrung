@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+
+- `LimbRig.Treadmill`: walks on the spot at a given velocity while the root stays put, for character screens and menus.
+- `LimbRig.Advance(dt)`: moves the rig on by hand, outside Play mode.
+
 ## 0.8.0
 
 - `HandGrip`: a jointed floating hand that closes its fingers and thumb round whatever it holds, with no hand-made poses

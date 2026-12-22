@@ -27,6 +27,11 @@ What it does each frame:
 Teleports (moving further than Snap Distance in a frame) put everything straight back in place; `Snap()` does it on
 demand.
 
+## Walking on the spot
+
+Set `LimbRig.Treadmill` to a velocity and the character walks at that speed without going anywhere (a character screen).
+For a jump, point `Frame` at a child transform and raise it. Set both back when done.
+
 ## Networking
 
 The rig only reads the root's movement, the aim and the stance, so in a networked game sync those (a transform and
