@@ -28,7 +28,7 @@ namespace Unstrung
         [Header("Legs (right side; the left mirrors it)")]
         [Tooltip("The hip, in the body's space.")]
         [SerializeField] Vector3 hip = new Vector3(0.09f, -0.28f, 0f);
-        [Tooltip("Where the ankle is on the foot, in the foot's space.")]
+        [Tooltip("Where the ankle is on the foot: metres from its pivot, whatever the foot's size.")]
         [SerializeField] Vector3 ankle = new Vector3(0f, 0.12f, -0.02f);
         [Min(0.01f)] [SerializeField] float thigh = 0.34f;
         [Min(0.01f)] [SerializeField] float shin = 0.33f;
@@ -186,7 +186,8 @@ namespace Unstrung
             Transform body = rig.Body;
             Vector3 up = rig.Frame.up;
             Vector3 root = body.TransformPoint(LimbMath.Side(rootAt, side));
-            Vector3 end = part.TransformPoint(LimbMath.Side(endAt, side));
+            // Not scaled with the part: a smaller boot leaves the leg as long as it was.
+            Vector3 end = part.position + part.rotation * LimbMath.Side(endAt, side);
             Vector3 bend = body.rotation * LimbMath.Side(pole, side);
             float floor = Mathf.Min(Vector3.Dot(root, up), Vector3.Dot(end, up)) + clearance;
             LimbPose pose = LimbSolver.Solve(root, end, upper, lower, bend, bends[index], rig.Frame.right * side, up, floor);

@@ -54,6 +54,28 @@ namespace Unstrung
             return since < contact ? -1f : (since - contact) / (1f - contact);
         }
 
+        /// <summary>How far a foot is through its time on the ground (0..1) at a stride phase; 1 or more once it is off it.</summary>
+        public static float StandTime(float phase, int side, float contact) =>
+            Mathf.Repeat(phase - (side > 0 ? 0.25f : 0.75f), 1f) / contact;
+
+        /// <summary>
+        /// Degrees a foot is tipped forward in a stride (+ = heel up, about the toe; - = toe up, about the heel). It lands on the
+        /// heel tipped back by <paramref name="strike"/>, slaps flat, lifts its heel from <paramref name="heelOff"/> of the
+        /// <paramref name="stand"/> on until it pushes off the toe at <paramref name="push"/>, kicks up a further
+        /// <paramref name="kick"/> in the <paramref name="swing"/> (-1 = standing) and brings the toe up again to land.
+        /// </summary>
+        public static float FootRoll(float stand, float swing, float strike, float push, float kick, float heelOff)
+        {
+            if (swing < 0f)
+            {
+                float down = 1f - Mathf.Clamp01(stand / 0.22f);
+                float rise = Mathf.Clamp01((stand - heelOff) / (1f - heelOff));
+                return push * Mathf.Pow(rise, 1.5f) - strike * down;
+            }
+            return push * (1f - Mathf.SmoothStep(0f, 1f, swing / 0.65f)) + kick * StepArc(swing / 0.6f)
+                - strike * Mathf.SmoothStep(0f, 1f, (swing - 0.5f) / 0.4f);
+        }
+
         /// <summary>
         /// Metres a full stride covers: longer the faster, shorter going backwards (<paramref name="way"/>, in the character's
         /// space) and shorter still sideways, where the legs would cross.

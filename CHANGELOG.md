@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.13.1
+
+- `LimbRig`: in a stride each foot lands on its heel with the toe up, rolls flat and pushes off its toe (Heel Strike, Toe Off,
+  Heel Off under Gait). `LimbRig.FootScale` sizes the feet. A run spends less time on the ground and lands closer in.
+
 ## 0.13.0
 
 - `LimbRig` walks and runs in strides: each foot stands still for its share of the stride and swings through for the rest,

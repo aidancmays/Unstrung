@@ -35,6 +35,9 @@ namespace Unstrung
         [Tooltip("Optional. Where the character looks (eyes, camera); the head turns after it.")]
         [SerializeField] Transform aim;
 
+        [Tooltip("Size of the feet, with everything on them.")]
+        [Min(0.01f)] [SerializeField] float footScale = 1f;
+
         [Header("Stance")]
         [SerializeField] StancePose stance;
 
@@ -85,11 +88,19 @@ namespace Unstrung
         [SerializeField] Vector2 runSpeeds = new Vector2(2.6f, 3.6f);
         [Tooltip("Share of a stride each foot spends on the ground, walking and running. Under 0.5 both feet are off the ground "
             + "between steps.")]
-        [SerializeField] Vector2 onGround = new Vector2(0.58f, 0.35f);
+        [SerializeField] Vector2 onGround = new Vector2(0.58f, 0.31f);
         [Tooltip("Times the stance's Step Height a foot lifts, walking and running (running, it kicks up behind).")]
         [SerializeField] Vector2 strideLift = new Vector2(0.7f, 2.2f);
-        [Tooltip("Degrees the heel comes up behind as a foot leaves the ground, walking and running.")]
-        [SerializeField] Vector2 heelKick = new Vector2(8f, 50f);
+        [Tooltip("Degrees the toe is up as the heel lands, walking and running.")]
+        [SerializeField] Vector2 heelStrike = new Vector2(24f, 18f);
+        [Tooltip("Degrees the heel is up as the toe pushes off, walking and running.")]
+        [SerializeField] Vector2 toeOff = new Vector2(40f, 58f);
+        [Tooltip("Degrees more the heel kicks up behind just after, walking and running.")]
+        [SerializeField] Vector2 heelKick = new Vector2(5f, 25f);
+        [Tooltip("Share of its time on the ground after which the heel starts to lift, walking and running.")]
+        [SerializeField] Vector2 heelOff = new Vector2(0.45f, 0.3f);
+        [Tooltip("Where the heel and toe touch the ground, metres ahead of a foot's pivot: it rolls over them.")]
+        [SerializeField] Vector2 heelToe = new Vector2(-0.08f, 0.13f);
         [Tooltip("Times the stance's Bob the body rises and falls: over the standing leg walking, between steps running.")]
         [SerializeField] Vector2 strideBob = new Vector2(0.7f, 1.5f);
 
@@ -153,6 +164,7 @@ namespace Unstrung
         PoseData current;
         bool hasCurrent;
         Vector3 bodyBaseScale = Vector3.one;
+        readonly Vector3[] footBaseScale = new Vector3[2];
         Vector3 lastRoot;
         Vector3 velocity;
         float phase;
@@ -167,7 +179,7 @@ namespace Unstrung
         bool striding;
         float strideWeight, run, contact = 0.58f, strideMetres = 1f, strideRise;
         Vector3 bodyBase, headBase;
-        readonly float[] kicks = new float[2];
+        readonly float[] rolls = new float[2];
 
         /// <summary>
         /// Where the weight is: -1 over the left foot to 1 over the right, swinging smoothly from one to the other in a stride.
@@ -247,6 +259,13 @@ namespace Unstrung
             offsetShift = shift;
             offsetTurn = turn;
             offsetPivot = pivot;
+        }
+
+        /// <summary>Size of the feet, with everything on them. They still roll over their own heels and toes.</summary>
+        public float FootScale
+        {
+            get => footScale;
+            set => footScale = Mathf.Max(0.01f, value);
         }
 
         readonly Vector3[] footTilt = new Vector3[2];
@@ -379,6 +398,7 @@ namespace Unstrung
             if (body != null) bodyBaseScale = body.localScale;
             feet[0] = new Limb { part = leftFoot, side = Left };
             feet[1] = new Limb { part = rightFoot, side = Right };
+            for (int i = 0; i < 2; i++) footBaseScale[i] = feet[i].part != null ? feet[i].part.localScale : Vector3.one;
             paws[0] = new Limb { part = leftHand, side = Left };
             paws[1] = new Limb { part = rightHand, side = Right };
             Snap();
@@ -474,8 +494,11 @@ namespace Unstrung
                 if (feet[i].part != null)
                 {
                     // Tipped about the toe or heel, so what touches the ground stays put.
-                    Quaternion tilt = Quaternion.Euler(footTilt[i].x + kicks[i], 0f, footTilt[i].y);
-                    Vector3 edge = new Vector3(0f, 0f, footTilt[i].z);
+                    feet[i].part.localScale = footBaseScale[i] * footScale;
+                    // In a stride the foot rolls from heel to toe by itself instead.
+                    float pitch = Mathf.Lerp(footTilt[i].x, rolls[i], strideWeight);
+                    Quaternion tilt = Quaternion.Euler(pitch, 0f, footTilt[i].y * (1f - strideWeight));
+                    Vector3 edge = new Vector3(0f, 0f, strideWeight > 0f ? pitch > 0f ? heelToe.y : heelToe.x : footTilt[i].z) * footScale;
                     feet[i].part.SetPositionAndRotation(feet[i].planted + feet[i].rotation * (edge - tilt * edge), feet[i].rotation * tilt);
                 }
 
@@ -590,12 +613,17 @@ namespace Unstrung
         }
 
         // One foot of a stride: still on the ground for its share of it, then up and through to where the body will be.
-        void Stride(ref Limb limb, int i, Vector3 rest, float lift, Vector3 up)
+        void Stride(ref Limb limb, int i, Vector3 rest, float lift, float speed, Vector3 up)
         {
             float t = LimbMath.SwingTime(phase, limb.side, contact);
+            Vector3 way = Vector3.ProjectOnPlane(velocity, up).normalized;
+            // Backwards it lands on the toe and leaves from the heel, less of both; sideways it stays flat.
+            float ahead01 = Vector3.Dot(way, Frame.forward);
+            rolls[i] = LimbMath.FootRoll(LimbMath.StandTime(phase, limb.side, contact), t, Mathf.Lerp(heelStrike.x, heelStrike.y, run),
+                Mathf.Lerp(toeOff.x, toeOff.y, run), Mathf.Lerp(heelKick.x, heelKick.y, run), Mathf.Lerp(heelOff.x, heelOff.y, run))
+                * (ahead01 < 0f ? ahead01 * 0.5f : ahead01) * Mathf.Clamp01(speed / 1.2f);
             if (t < 0f)
             {
-                kicks[i] = 0f;
                 if (!limb.stepping) return;
                 limb.stepping = false;
                 limb.planted = limb.to;
@@ -612,8 +640,7 @@ namespace Unstrung
             }
             limb.t = Mathf.Clamp01((t - limb.start) / (1f - limb.start));
             // It lands half its time on the ground ahead of the body, wherever the body is by then (a run lands closer in and pushes off further back).
-            Vector3 way = Vector3.ProjectOnPlane(velocity, up).normalized;
-            Vector3 ahead = way * (strideMetres * ((1f - t) * (1f - contact) + contact * Mathf.Lerp(0.5f, 0.4f, run)));
+            Vector3 ahead = way * (strideMetres * ((1f - t) * (1f - contact) + contact * Mathf.Lerp(0.5f, 0.38f, run)));
             Vector3 to = Home(rest, limb.side, lift, up, ahead, out bool found);
             if (!found)
             {
@@ -625,7 +652,6 @@ namespace Unstrung
             float high = current.stepHeight * Mathf.Lerp(strideLift.x, strideLift.y, run);
             limb.planted = LimbMath.StridePoint(limb.from, limb.to, limb.t, high, run, up);
             limb.rotation = Quaternion.Slerp(limb.fromRotation, Frame.rotation, limb.t);
-            kicks[i] = Mathf.Lerp(heelKick.x, heelKick.y, run) * LimbMath.EarlyArc(limb.t, 1f) * Mathf.Clamp01(Vector3.Dot(way, Frame.forward));
         }
 
         Vector3 Offset(Vector3 point, Vector3 pivot) => pivot + offsetTurn * (point - pivot) + offsetShift;
@@ -664,7 +690,7 @@ namespace Unstrung
                     limb.planted = Vector3.Lerp(limb.planted, hang, LimbMath.Ease(14f, dt));
                     limb.rotation = Quaternion.Slerp(limb.rotation, Frame.rotation, LimbMath.Ease(12f, dt));
                     limb.grounded = false;
-                    if (!paw) kicks[i] = 0f;
+                    if (!paw) rolls[i] = Mathf.MoveTowards(rolls[i], 0f, dt * 300f);
                     continue;
                 }
                 if (!limb.grounded)
@@ -680,10 +706,10 @@ namespace Unstrung
                 if (!paw && striding && !(limb.catching && limb.stepping))
                 {
                     limb.catching = false;
-                    Stride(ref limb, i, rest, lift, up);
+                    Stride(ref limb, i, rest, lift, Vector3.ProjectOnPlane(velocity, up).magnitude, up);
                     continue;
                 }
-                if (!paw) kicks[i] = Mathf.MoveTowards(kicks[i], 0f, dt * 300f);
+                if (!paw) rolls[i] = Mathf.MoveTowards(rolls[i], 0f, dt * 300f);
                 if (!limb.stepping && stepper == limb.side)
                 {
                     limb.stepping = true;

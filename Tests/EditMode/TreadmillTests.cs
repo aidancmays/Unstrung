@@ -125,6 +125,42 @@ namespace Unstrung.Tests
             else Assert.That(range.x, Is.LessThan(0.01f));
         }
 
+        [TestCase(1.4f, 1f)]
+        [TestCase(2.4f, 1f)]
+        [TestCase(3.9f, 1f)]
+        [TestCase(3.9f, 0.6f)]
+        public void LandsOnTheHeelAndPushesOffTheToe(float speed, float size)
+        {
+            rig.FootScale = size;
+            rig.Treadmill = Vector3.forward * speed;
+            Run(2f);
+            float landed = 90f, left = -90f, ahead = 0f, deepest = 0f, flat = 0f, stood = 0f, before = 0f;
+            bool was = false;
+            for (int i = 0; i < 300; i++)
+            {
+                rig.Advance(Dt);
+                Transform foot = rig.RightFoot;
+                float pitch = Mathf.DeltaAngle(0f, foot.eulerAngles.x);
+                bool stands = rig.FootLift(LimbRig.Right) <= 0f;
+                if (stands && !was) { landed = Mathf.Min(landed, pitch); ahead = Mathf.Max(ahead, foot.position.z); }
+                if (!stands && was) left = Mathf.Max(left, before);
+                if (stands)
+                {
+                    stood += Dt;
+                    if (Mathf.Abs(pitch) < 4f) flat += Dt;
+                    foreach (float z in new[] { -0.08f, 0.13f })
+                        deepest = Mathf.Min(deepest, foot.TransformPoint(0f, 0f, z).y - Place.y);
+                }
+                was = stands;
+                before = pitch;
+            }
+            Debug.Log($"{speed} m/s: lands at {landed:0} degrees {ahead:0.00} m ahead, leaves at {left:0}, flat {flat / stood:0.00} of the time it stands");
+            Assert.That(landed, Is.LessThan(-10f), "toe up as it lands");
+            Assert.That(left, Is.GreaterThan(25f), "heel up as it leaves");
+            Assert.That(flat / stood, Is.LessThan(0.5f), "flat");
+            Assert.That(deepest, Is.GreaterThan(-0.002f), "never through the ground");
+        }
+
         [Test]
         public void WalksTheSameAsRealMovement()
         {
