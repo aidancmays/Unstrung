@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.15.0
+
+- `LimbRig` crawls in strides too: each hand reaches as the opposite foot is drawn up, both feet drag, and the chest rolls with
+  the arms (Crawl on the component).
+- `PoseData.footPitch`: feet that rest up on their toes, shins along the ground. `PoseData.softStep`: careful, quiet strides.
+
 ## 0.14.0
 
 - `LimbRig.Size` sizes every part, with everything on it; the stance still places them in metres. Replaces `FootScale`.

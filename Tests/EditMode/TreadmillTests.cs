@@ -65,6 +65,46 @@ namespace Unstrung.Tests
         }
 
         [Test]
+        public void CrawlingAHandReachesAsTheOppositeFootIsDrawnUp()
+        {
+            var pose = ScriptableObject.CreateInstance<StancePose>();
+            try
+            {
+                var so = new UnityEditor.SerializedObject(pose);
+                so.FindProperty("pose.handsOnGround").floatValue = 1f;
+                so.FindProperty("pose.footPitch").floatValue = 78f;
+                so.FindProperty("pose.stepDistance").floatValue = 0.21f;
+                so.FindProperty("pose.hand").vector3Value = new Vector3(0.24f, 0.04f, 0.44f);
+                so.FindProperty("pose.foot").vector3Value = new Vector3(0.15f, 0f, -0.8f);
+                so.ApplyModifiedPropertiesWithoutUndo();
+                rig.Stance = pose;
+                Run(2f);
+                Assert.That(rig.LeftFoot.forward.y, Is.LessThan(-0.9f), "lying on its toes");
+                int hands = 0;
+                rig.Planted += (at, far, paw) => { if (paw && far > 0.06f) hands++; };
+                rig.Treadmill = Vector3.forward * 0.75f;
+                Run(2f);
+                hands = steps = 0;
+                float together = 0f, apart = 0f;
+                Vector3 hand = rig.RightHand.position, left = rig.LeftFoot.position, right = rig.RightFoot.position;
+                for (int i = 0; i < 240; i++)
+                {
+                    rig.Advance(Dt);
+                    float reach = Mathf.Max(0f, rig.RightHand.position.z - hand.z);
+                    together += reach * Mathf.Max(0f, rig.LeftFoot.position.z - left.z);
+                    apart += reach * Mathf.Max(0f, rig.RightFoot.position.z - right.z);
+                    hand = rig.RightHand.position;
+                    left = rig.LeftFoot.position;
+                    right = rig.RightFoot.position;
+                }
+                Assert.That(together, Is.GreaterThan(apart * 4f));
+                Assert.That(hands, Is.EqualTo(steps).Within(1));
+                Assert.That(steps, Is.InRange(4, 16));
+            }
+            finally { Object.DestroyImmediate(pose); }
+        }
+
+        [Test]
         public void StandsStillAgainWhenItStops()
         {
             rig.Treadmill = Vector3.forward * 2.4f;

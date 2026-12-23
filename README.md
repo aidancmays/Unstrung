@@ -17,7 +17,7 @@ What it does each frame:
   place has moved more than Step Distance away. Steps land a little ahead when moving. Standing still, small
   leftovers shuffle back into place. In the air the feet dangle under the body.
 - **Hands** float at rest and swing with the stride. A pose with Hands On Ground 1 plants them and steps them like
-  feet (crawling). `ViewHands` (0..1) floats them in front of the aim instead, for a first-person view.
+  feet (crawling): moving, each hand reaches as the opposite foot is drawn up. `ViewHands` (0..1) floats them in front of the aim instead, for a first-person view.
   `SetHandGoal(side, transform)` or `SetHandGoal(side, position, rotation)` sends a hand to a grip (a weapon's handle,
   something carried); `ClearHandGoal(side)` lets it go.
 - **Body** bobs and leans into its movement, takes the pose's height, pitch (90 lies it flat) and scale.

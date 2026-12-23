@@ -58,6 +58,10 @@ namespace Unstrung
         public float stepHeight;
         [Tooltip("Seconds a step takes.")]
         public float stepTime;
+        [Tooltip("0 = an ordinary stride, 1 = a careful one: feet are set down almost flat and stay down longer, and the body hardly bobs.")]
+        [Range(0f, 1f)] public float softStep;
+        [Tooltip("Degrees the feet rest tipped up on their toes. 80 lies the shins along the ground, for crawling flat.")]
+        public float footPitch;
 
         /// <summary>A plain standing pose for a body about 1.8 m tall.</summary>
         public static PoseData Standing => new PoseData
@@ -104,6 +108,8 @@ namespace Unstrung
                 stepDistance = Mathf.Lerp(a.stepDistance, b.stepDistance, t),
                 stepHeight = Mathf.Lerp(a.stepHeight, b.stepHeight, t),
                 stepTime = Mathf.Lerp(a.stepTime, b.stepTime, t),
+                softStep = Mathf.Lerp(a.softStep, b.softStep, t),
+                footPitch = Mathf.Lerp(a.footPitch, b.footPitch, t),
             };
         }
     }

@@ -104,6 +104,15 @@ namespace Unstrung
         [Tooltip("Times the stance's Bob the body rises and falls: over the standing leg walking, between steps running.")]
         [SerializeField] Vector2 strideBob = new Vector2(0.7f, 1.5f);
 
+        [Header("Crawl")]
+        [Tooltip("Share of a stride each hand and foot is on the ground crawling. A hand reaches with the opposite foot.")]
+        [Range(0.5f, 0.9f)] [SerializeField] float crawlOnGround = 0.6f;
+        [Tooltip("Times the stance's Step Height a hand and a foot lift crawling (the feet drag).")]
+        [SerializeField] Vector2 crawlLift = new Vector2(1.2f, 0.25f);
+        [Tooltip("Degrees the chest rolls toward the pulling arm, and the shins turn out as a leg is drawn up.")]
+        [SerializeField] float crawlRoll = 9f;
+        [SerializeField] float crawlSplay = 32f;
+
         [Header("Bob")]
         [Tooltip("Scales every stance's View Bob and View Sway (0 = no bob at all).")]
         [Min(0f)] [SerializeField] float bobScale = 1f;
@@ -177,7 +186,7 @@ namespace Unstrung
         float bobSpeed;
         float bobPhase;
         Vector3 viewBobOffset;
-        bool striding;
+        bool striding, crawling;
         float strideWeight, run, contact = 0.58f, strideMetres = 1f, strideRise;
         Vector3 bodyBase, headBase;
         readonly float[] rolls = new float[2];
@@ -505,10 +514,14 @@ namespace Unstrung
                     // Tipped about the toe or heel, so what touches the ground stays put.
                     feet[i].part.localScale = footBaseScale[i] * size;
                     // In a stride the foot rolls from heel to toe by itself instead.
-                    float pitch = Mathf.Lerp(footTilt[i].x, rolls[i], strideWeight);
+                    float lying = Mathf.Clamp01(current.footPitch / 80f);
+                    float pitch = Mathf.Lerp(footTilt[i].x * (1f - lying), rolls[i], strideWeight) + current.footPitch;
                     Quaternion tilt = Quaternion.Euler(pitch, 0f, footTilt[i].y * (1f - strideWeight));
-                    Vector3 edge = new Vector3(0f, 0f, strideWeight > 0f ? pitch > 0f ? heelToe.y : heelToe.x : footTilt[i].z) * size;
-                    feet[i].part.SetPositionAndRotation(feet[i].planted + feet[i].rotation * (edge - tilt * edge), feet[i].rotation * tilt);
+                    Vector3 edge = new Vector3(0f, 0f, strideWeight > 0f || lying > 0f ? pitch > 0f ? heelToe.y : heelToe.x : footTilt[i].z) * size;
+                    // Lying down, the shin turns out about the toe, further as the leg is drawn up.
+                    float drawn = Mathf.Clamp01(0.5f + (Frame.InverseTransformPoint(feet[i].planted).z - current.foot.z) * 2.2f);
+                    Quaternion turn = feet[i].rotation * Quaternion.Euler(0f, feet[i].side * crawlSplay * lying * drawn, 0f) * tilt;
+                    feet[i].part.SetPositionAndRotation(feet[i].planted + feet[i].rotation * edge - turn * edge, turn);
                 }
 
             // Body.
@@ -520,6 +533,11 @@ namespace Unstrung
             {
                 Vector3 bodyTarget = Frame.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob + modelBob * 0.7f;
                 Quaternion bodyRotation = Frame.rotation * Quaternion.Euler(current.bodyPitch + leanPitch, 0f, leanRoll);
+                if (current.handsOnGround > 0f)
+                {
+                    float reach = Vector3.Dot(paws[1].planted - paws[0].planted, Frame.forward);
+                    bodyRotation *= Quaternion.Euler(0f, crawlRoll * current.handsOnGround * Mathf.Clamp(reach * 2.5f, -1f, 1f), 0f);
+                }
                 float k = snap ? 1f : LimbMath.Ease(bodyFollow, dt);
                 bodyBase = Vector3.Lerp(bodyBase, bodyTarget, k);
                 bodyRest = bodyBase + up * strideRise; // not eased: it must stay in time with the feet
@@ -600,10 +618,11 @@ namespace Unstrung
         // The stride: one phase for both feet, the arms and the body, moved on by the ground covered.
         void UpdateStride(float speed, float dt, bool snap)
         {
-            bool can = strides && !snap && !airborne && current.handsOnGround < 0.01f;
+            crawling = current.handsOnGround > 0.99f;
+            bool can = strides && !snap && !airborne && (crawling || current.handsOnGround < 0.01f);
             bool now = can && speed > (striding ? 0.2f : 0.35f);
             run = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(runSpeeds.x, runSpeeds.y, speed));
-            contact = Mathf.Clamp(Mathf.Lerp(onGround.x, onGround.y, run), 0.1f, 0.9f);
+            contact = crawling ? crawlOnGround : Mathf.Clamp(Mathf.Lerp(onGround.x, onGround.y, run) + 0.08f * Soft, 0.1f, 0.9f);
             Vector3 way = Frame.InverseTransformDirection(velocity);
             strideMetres = LimbMath.StrideLength(speed, strideLength.x, strideLength.y, run * runStride, way) * Mathf.Max(0.1f, current.stepDistance / 0.28f);
             if (now && !striding)
@@ -611,27 +630,38 @@ namespace Unstrung
                 // Set off on whichever foot is further behind.
                 int first = Vector3.Dot(feet[0].planted - feet[1].planted, velocity) < 0f ? Left : Right;
                 phase = Mathf.Repeat(LimbMath.StepPhase(first, 1f) + contact, 1f);
-                for (int i = 0; i < 2; i++) feet[i].catching = feet[i].stepping;
+                for (int i = 0; i < 2; i++)
+                {
+                    feet[i].catching = feet[i].stepping;
+                    paws[i].catching = paws[i].stepping;
+                }
             }
             else if (now) phase = Mathf.Repeat(phase + speed * dt / strideMetres, 1f);
             striding = now;
             strideWeight = snap ? 0f : Mathf.MoveTowards(strideWeight, now ? 1f : 0f, dt * 5f);
             // Walking, the body is highest over the standing leg; running, it is lowest there and flies between steps.
             float over = phase - 0.25f - contact * 0.5f;
-            strideRise = Mathf.Cos(over * Mathf.PI * 4f) * Mathf.Lerp(strideBob.x, -strideBob.y, run) * current.bob * Mathf.Clamp01(speed / 1.2f) * strideWeight;
+            strideRise = Mathf.Cos(over * Mathf.PI * 4f) * Mathf.Lerp(strideBob.x * (1f - 0.7f * Soft), -strideBob.y, run) * current.bob * Mathf.Clamp01(speed / 1.2f) * strideWeight;
             float target = striding ? Mathf.Cos(over * Mathf.PI * 2f) : FootLift(Left) - FootLift(Right);
             Balance = snap ? 0f : Mathf.Lerp(Balance, target, LimbMath.Ease(25f, dt));
         }
 
-        // One foot of a stride: still on the ground for its share of it, then up and through to where the body will be.
-        void Stride(ref Limb limb, int i, Vector3 rest, float lift, float speed, Vector3 up)
+        // How careful a step is now; a run never is.
+        float Soft => current.softStep * (1f - run);
+
+        // One foot (or, crawling, one hand: it goes with the opposite foot) of a stride: still on the ground for its share of it, then up and through to where the body will be.
+        void Stride(ref Limb limb, int i, bool paw, Vector3 rest, float lift, float speed, Vector3 up)
         {
-            float t = LimbMath.SwingTime(phase, limb.side, contact);
+            int beat = paw ? -limb.side : limb.side;
+            float t = LimbMath.SwingTime(phase, beat, contact);
             Vector3 way = Vector3.ProjectOnPlane(velocity, up).normalized;
             // Backwards it lands on the toe and leaves from the heel, less of both; sideways it stays flat.
             float ahead01 = Vector3.Dot(way, Frame.forward);
-            rolls[i] = LimbMath.FootRoll(LimbMath.StandTime(phase, limb.side, contact), t, Mathf.Lerp(heelStrike.x, heelStrike.y, run),
-                Mathf.Lerp(toeOff.x, toeOff.y, run), Mathf.Lerp(heelKick.x, heelKick.y, run), Mathf.Lerp(heelOff.x, heelOff.y, run))
+            float stand = LimbMath.StandTime(phase, beat, contact);
+            // Crawling, a leg straightens from the toe as it pushes.
+            if (crawling && !paw) rolls[i] = 9f * Mathf.Cos(Mathf.PI * (t < 0f ? 1f + stand : t));
+            else if (!paw) rolls[i] = LimbMath.FootRoll(stand, t, Mathf.Lerp(heelStrike.x, heelStrike.y, run) * (1f - 0.7f * Soft),
+                Mathf.Lerp(toeOff.x, toeOff.y, run) * (1f - 0.25f * Soft), Mathf.Lerp(heelKick.x, heelKick.y, run), Mathf.Lerp(heelOff.x, heelOff.y, run))
                 * (ahead01 < 0f ? ahead01 * 0.5f : ahead01) * Mathf.Clamp01(speed / 1.2f);
             if (t < 0f)
             {
@@ -639,7 +669,7 @@ namespace Unstrung
                 limb.stepping = false;
                 limb.planted = limb.to;
                 limb.rotation = Frame.rotation;
-                Planted?.Invoke(limb.planted, LimbMath.FlatDistance(limb.from, limb.to, up), false);
+                Planted?.Invoke(limb.planted, LimbMath.FlatDistance(limb.from, limb.to, up), paw);
                 return;
             }
             if (!limb.stepping)
@@ -660,7 +690,7 @@ namespace Unstrung
                 to += up * Vector3.Dot(here - to, up);
             }
             limb.to = to;
-            float high = current.stepHeight * Mathf.Lerp(strideLift.x, strideLift.y, run);
+            float high = current.stepHeight * (crawling ? paw ? crawlLift.x : crawlLift.y : Mathf.Lerp(strideLift.x, strideLift.y, run));
             limb.planted = LimbMath.StridePoint(limb.from, limb.to, limb.t, high, run, up);
             limb.rotation = Quaternion.Slerp(limb.fromRotation, Frame.rotation, limb.t);
         }
@@ -714,10 +744,10 @@ namespace Unstrung
                     limb.from = limb.planted;
                     limb.fromRotation = limb.rotation;
                 }
-                if (!paw && striding && !(limb.catching && limb.stepping))
+                if ((!paw || crawling) && striding && !(limb.catching && limb.stepping))
                 {
                     limb.catching = false;
-                    Stride(ref limb, i, rest, lift, Vector3.ProjectOnPlane(velocity, up).magnitude, up);
+                    Stride(ref limb, i, paw, rest, lift, Vector3.ProjectOnPlane(velocity, up).magnitude, up);
                     continue;
                 }
                 if (!paw) rolls[i] = Mathf.MoveTowards(rolls[i], 0f, dt * 300f);
