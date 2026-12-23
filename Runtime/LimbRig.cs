@@ -259,6 +259,30 @@ namespace Unstrung
         /// <summary>The root's smoothed velocity (world space).</summary>
         public Vector3 Velocity => velocity;
 
+        /// <summary>
+        /// What View Hands are placed from. Null (the default) is the aim, with the walking bob added; a frame of your own (the
+        /// chest, say) is taken as it is, bob and all.
+        /// </summary>
+        public Transform HandFrame { get; set; }
+
+        /// <summary>The right hand's place while View Hands is on (the left mirrors it), in the Hand Frame or the aim.</summary>
+        public Vector3 ViewHand
+        {
+            get => viewHand;
+            set => viewHand = value;
+        }
+
+        /// <summary>Share of the stance's Hand Swing that hands in view take as they walk (0, the default, is none).</summary>
+        public float ViewHandSwing { get; set; }
+
+        /// <summary>
+        /// The walking swing a hand in view (Left or Right) has now: forward and a little up, then back. Add it to something held
+        /// so that a full hand walks like an empty one.
+        /// </summary>
+        public Vector3 HandSwing(int side) => LimbMath.CarriedSwing(-side * armSwing) * ViewHandSwing;
+
+        float armSwing;
+
         /// <summary>0..1: free hands float in front of the aim instead of at the body's sides (first person).</summary>
         public float ViewHands
         {
@@ -453,6 +477,8 @@ namespace Unstrung
 
             // Hands.
             float swing = Mathf.Sin(phase * twoPi) * current.handSwing * stride;
+            armSwing = swing;
+            Transform handFrame = HandFrame != null ? HandFrame : aim;
             Vector3 bodyCentre = body != null ? bodyRest : Frame.TransformPoint(new Vector3(0f, current.bodyHeight, 0f));
             for (int i = 0; i < 2; i++)
             {
@@ -464,12 +490,13 @@ namespace Unstrung
                 Vector3 rest = LimbMath.Side(current.hand, side) + new Vector3(0f, Mathf.Sin(Time.time * 1.7f + i) * 0.01f, -side * swing);
                 Vector3 air = Frame.TransformPoint(rest);
                 Quaternion airRotation = Frame.rotation * Quaternion.Euler(aimPitch * 0.3f, 0f, -side * restRoll);
-                if (viewHands > 0f && aim != null)
+                if (viewHands > 0f && handFrame != null)
                 {
                     // One shared bob for both hands in view (and, through HeldBob, a held weapon and the hand on it).
-                    Vector3 inView = aim.TransformPoint(LimbMath.Side(viewHand, side) + HeldBob);
+                    Vector3 inView = handFrame.TransformPoint(LimbMath.Side(viewHand, side) + HandSwing(side)
+                        + (HandFrame != null ? Vector3.zero : HeldBob));
                     air = Vector3.Lerp(air, inView, viewHands);
-                    airRotation = Quaternion.Slerp(airRotation, aim.rotation * Quaternion.Euler(viewHandPitch, -side * viewHandYaw, -side * viewHandRoll), viewHands);
+                    airRotation = Quaternion.Slerp(airRotation, handFrame.rotation * Quaternion.Euler(viewHandPitch, -side * viewHandYaw, -side * viewHandRoll), viewHands);
                 }
                 Vector3 free = Vector3.Lerp(air, paws[i].planted, current.handsOnGround);
                 Quaternion freeRotation = Quaternion.Slerp(airRotation, paws[i].rotation * Quaternion.Euler(20f, 0f, 0f), current.handsOnGround);

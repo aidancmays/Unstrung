@@ -99,6 +99,33 @@ namespace Unstrung.Tests
         }
 
         [Test]
+        public void HandsInViewSwingAlikeAndAgainstEachOtherWhenAsked([Values(0f, 0.6f)] float share)
+        {
+            var frame = new GameObject("Frame").transform;
+            frame.SetParent(character.transform, false);
+            frame.localPosition = Vector3.up * 1.25f;
+            rig.HandFrame = frame;
+            rig.ViewHands = 1f;
+            rig.ViewHandSwing = share;
+            rig.Treadmill = Vector3.forward * 2.4f;
+            Run(2f);
+            var low = new Vector2(float.MaxValue, float.MaxValue);
+            var high = -low;
+            for (int i = 0; i < 300; i++)
+            {
+                rig.Advance(Dt);
+                var z = new Vector2(rig.LeftHand.position.z, rig.RightHand.position.z);
+                low = Vector2.Min(low, z);
+                high = Vector2.Max(high, z);
+                Assert.That(rig.HandSwing(LimbRig.Left).z, Is.EqualTo(-rig.HandSwing(LimbRig.Right).z).Within(1e-4f));
+            }
+            Vector2 range = high - low;
+            Assert.That(range.x, Is.EqualTo(range.y).Within(0.02f));
+            if (share > 0f) Assert.That(range.x, Is.GreaterThan(0.08f));
+            else Assert.That(range.x, Is.LessThan(0.01f));
+        }
+
+        [Test]
         public void WalksTheSameAsRealMovement()
         {
             rig.Treadmill = Vector3.forward * 2.4f;

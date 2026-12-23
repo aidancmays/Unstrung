@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.12.0
+
+- `LimbRig.HandFrame` and `ViewHand`: View Hands can be placed from a frame of your own (the chest) instead of the aim.
+- `LimbRig.ViewHandSwing` and `HandSwing(side)`: hands in view swing with the walk, and so can what they hold.
+
 ## 0.11.0
 
 - `HandGrip.Point`, `ThumbUp` and `Curl(amount)`: poses for hand signals.

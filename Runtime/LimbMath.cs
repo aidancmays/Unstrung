@@ -8,6 +8,10 @@ namespace Unstrung
         /// <summary>The left-hand twin of a right-side offset (X flipped).</summary>
         public static Vector3 Mirror(Vector3 right) => new Vector3(-right.x, right.y, right.z);
 
+        /// <summary>An arm swing for a hand carried in front: <paramref name="forward"/> metres ahead (behind below 0), rising as it
+        /// comes forward since the elbow is bent.</summary>
+        public static Vector3 CarriedSwing(float forward) => new Vector3(0f, Mathf.Max(0f, forward) * 0.4f, forward);
+
         /// <summary>Offset for one side: +1 = right (as given), -1 = left (mirrored).</summary>
         public static Vector3 Side(Vector3 right, int side) => side < 0 ? Mirror(right) : right;
 
