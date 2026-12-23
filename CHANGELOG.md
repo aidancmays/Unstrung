@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.14.0
+
+- `LimbRig.Size` sizes every part, with everything on it; the stance still places them in metres. Replaces `FootScale`.
+- `LimbJoints.LegLength`: legs longer or shorter than Thigh and Shin say.
+- `GripSurface` takes a hand of any size (the scale of the matrix it is given).
+
 ## 0.13.1
 
 - `LimbRig`: in a stride each foot lands on its heel with the toe up, rolls flat and pushes off its toe (Heel Strike, Toe Off,

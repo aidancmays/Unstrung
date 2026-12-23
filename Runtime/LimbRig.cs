@@ -35,8 +35,8 @@ namespace Unstrung
         [Tooltip("Optional. Where the character looks (eyes, camera); the head turns after it.")]
         [SerializeField] Transform aim;
 
-        [Tooltip("Size of the feet, with everything on them.")]
-        [Min(0.01f)] [SerializeField] float footScale = 1f;
+        [Tooltip("Size of every part, with everything on it. Where the parts go is the stance's business: it is in metres.")]
+        [Min(0.01f)] [SerializeField] float size = 1f;
 
         [Header("Stance")]
         [SerializeField] StancePose stance;
@@ -164,7 +164,8 @@ namespace Unstrung
         PoseData current;
         bool hasCurrent;
         Vector3 bodyBaseScale = Vector3.one;
-        readonly Vector3[] footBaseScale = new Vector3[2];
+        Vector3 headBaseScale = Vector3.one;
+        readonly Vector3[] footBaseScale = new Vector3[2], handBaseScale = new Vector3[2];
         Vector3 lastRoot;
         Vector3 velocity;
         float phase;
@@ -261,11 +262,14 @@ namespace Unstrung
             offsetPivot = pivot;
         }
 
-        /// <summary>Size of the feet, with everything on them. They still roll over their own heels and toes.</summary>
-        public float FootScale
+        /// <summary>
+        /// Size of every part (body, head, hands, feet), with everything on it, from the next frame. The stance still says
+        /// where they go, in metres.
+        /// </summary>
+        public float Size
         {
-            get => footScale;
-            set => footScale = Mathf.Max(0.01f, value);
+            get => size;
+            set => size = Mathf.Max(0.01f, value);
         }
 
         readonly Vector3[] footTilt = new Vector3[2];
@@ -398,9 +402,14 @@ namespace Unstrung
             if (body != null) bodyBaseScale = body.localScale;
             feet[0] = new Limb { part = leftFoot, side = Left };
             feet[1] = new Limb { part = rightFoot, side = Right };
-            for (int i = 0; i < 2; i++) footBaseScale[i] = feet[i].part != null ? feet[i].part.localScale : Vector3.one;
             paws[0] = new Limb { part = leftHand, side = Left };
             paws[1] = new Limb { part = rightHand, side = Right };
+            if (head != null) headBaseScale = head.localScale;
+            for (int i = 0; i < 2; i++)
+            {
+                footBaseScale[i] = feet[i].part != null ? feet[i].part.localScale : Vector3.one;
+                handBaseScale[i] = paws[i].part != null ? paws[i].part.localScale : Vector3.one;
+            }
             Snap();
         }
 
@@ -494,11 +503,11 @@ namespace Unstrung
                 if (feet[i].part != null)
                 {
                     // Tipped about the toe or heel, so what touches the ground stays put.
-                    feet[i].part.localScale = footBaseScale[i] * footScale;
+                    feet[i].part.localScale = footBaseScale[i] * size;
                     // In a stride the foot rolls from heel to toe by itself instead.
                     float pitch = Mathf.Lerp(footTilt[i].x, rolls[i], strideWeight);
                     Quaternion tilt = Quaternion.Euler(pitch, 0f, footTilt[i].y * (1f - strideWeight));
-                    Vector3 edge = new Vector3(0f, 0f, strideWeight > 0f ? pitch > 0f ? heelToe.y : heelToe.x : footTilt[i].z) * footScale;
+                    Vector3 edge = new Vector3(0f, 0f, strideWeight > 0f ? pitch > 0f ? heelToe.y : heelToe.x : footTilt[i].z) * size;
                     feet[i].part.SetPositionAndRotation(feet[i].planted + feet[i].rotation * (edge - tilt * edge), feet[i].rotation * tilt);
                 }
 
@@ -517,7 +526,7 @@ namespace Unstrung
                 bodyRestRotation = Quaternion.Slerp(bodyRestRotation, bodyRotation, k);
                 pivot = bodyRest + bodyRestRotation * offsetPivot;
                 body.SetPositionAndRotation(Offset(bodyRest, pivot), offsetTurn * bodyRestRotation);
-                body.localScale = Vector3.Scale(bodyBaseScale, current.bodyScale);
+                body.localScale = Vector3.Scale(bodyBaseScale, current.bodyScale) * size;
             }
 
             // Head: follows the aim, part way.
@@ -533,6 +542,7 @@ namespace Unstrung
                 Vector3 headTarget = Frame.TransformPoint(current.head) + up * (bob * 0.6f) + modelBob;
                 Quaternion headRotation = Frame.rotation
                     * Quaternion.Euler(aimPitch * current.aimFollow + current.headPitch, aimYaw * current.aimFollow, 0f);
+                head.localScale = headBaseScale * size;
                 float k = snap ? 1f : LimbMath.Ease(headFollow, dt);
                 headBase = Vector3.Lerp(headBase, headTarget, k);
                 headRest = headBase + up * (strideRise * 0.8f);
@@ -582,6 +592,7 @@ namespace Unstrung
                     position = Vector3.Lerp(position, goalPosition, goal.weight);
                     rotation = Quaternion.Slerp(rotation, goalRotation, goal.weight);
                 }
+                hand.localScale = handBaseScale[i] * size;
                 hand.SetPositionAndRotation(position, rotation);
             }
         }

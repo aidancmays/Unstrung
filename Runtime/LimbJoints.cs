@@ -28,10 +28,12 @@ namespace Unstrung
         [Header("Legs (right side; the left mirrors it)")]
         [Tooltip("The hip, in the body's space.")]
         [SerializeField] Vector3 hip = new Vector3(0.09f, -0.28f, 0f);
-        [Tooltip("Where the ankle is on the foot: metres from its pivot, whatever the foot's size.")]
+        [Tooltip("Where the ankle is on the foot, in the foot's space.")]
         [SerializeField] Vector3 ankle = new Vector3(0f, 0.12f, -0.02f);
         [Min(0.01f)] [SerializeField] float thigh = 0.34f;
         [Min(0.01f)] [SerializeField] float shin = 0.33f;
+        [Tooltip("Times as long as that the legs are.")]
+        [Min(0.01f)] [SerializeField] float legLength = 1f;
         [Tooltip("Which way the knee points, in the body's space.")]
         [SerializeField] Vector3 kneePole = new Vector3(0.15f, 0.1f, 1f);
         [Tooltip("Knees and elbows stay at least this far above the lowest of their limb's part and root (they swing out to the side instead).")]
@@ -70,6 +72,13 @@ namespace Unstrung
         {
             get => connected;
             set => connected = Mathf.Clamp01(value);
+        }
+
+        /// <summary>Times as long as Thigh and Shin the legs are, on top of the rig's Size.</summary>
+        public float LegLength
+        {
+            get => legLength;
+            set => legLength = Mathf.Max(0.01f, value);
         }
 
         LimbRig rig;
@@ -128,9 +137,9 @@ namespace Unstrung
                     over -= rig.Frame.right * (side * lift * weightShift);
                     tilt += side * lift * weightTilt; // the hip of the lifted leg goes up, the body leans over the other
                     Vector3 joint = rig.BodyRest + facing * Vector3.Scale(LimbMath.Side(hip, side), rig.Body.localScale);
-                    Vector3 end = rig.FootRest(side) + rig.FootRestRotation(side) * LimbMath.Side(ankle, side);
+                    Vector3 end = rig.FootRest(side) + rig.FootRestRotation(side) * LimbMath.Side(ankle, side) * rig.Size;
                     Tip(i, side, end, dt);
-                    far += Mathf.Max(0f, (end - joint).magnitude - thigh - shin) * 0.5f;
+                    far += Mathf.Max(0f, (end - joint).magnitude - (thigh + shin) * legLength * rig.Size) * 0.5f;
                 }
             }
             if (rig.Airborne) far = 0f;
@@ -175,8 +184,8 @@ namespace Unstrung
             for (int i = 0; i < 2; i++)
             {
                 int side = i == 0 ? LimbRig.Left : LimbRig.Right;
-                arms[i] = Limb(i, side, i == 0 ? rig.LeftHand : rig.RightHand, shoulder, wrist, upperArm, forearm, elbowPole);
-                legs[i] = Limb(2 + i, side, i == 0 ? rig.LeftFoot : rig.RightFoot, hip, ankle, thigh, shin, kneePole);
+                arms[i] = Limb(i, side, i == 0 ? rig.LeftHand : rig.RightHand, shoulder, wrist, upperArm * rig.Size, forearm * rig.Size, elbowPole);
+                legs[i] = Limb(2 + i, side, i == 0 ? rig.LeftFoot : rig.RightFoot, hip, ankle, thigh * legLength * rig.Size, shin * legLength * rig.Size, kneePole);
             }
         }
 
@@ -186,8 +195,7 @@ namespace Unstrung
             Transform body = rig.Body;
             Vector3 up = rig.Frame.up;
             Vector3 root = body.TransformPoint(LimbMath.Side(rootAt, side));
-            // Not scaled with the part: a smaller boot leaves the leg as long as it was.
-            Vector3 end = part.position + part.rotation * LimbMath.Side(endAt, side);
+            Vector3 end = part.TransformPoint(LimbMath.Side(endAt, side));
             Vector3 bend = body.rotation * LimbMath.Side(pole, side);
             float floor = Mathf.Min(Vector3.Dot(root, up), Vector3.Dot(end, up)) + clearance;
             LimbPose pose = LimbSolver.Solve(root, end, upper, lower, bend, bends[index], rig.Frame.right * side, up, floor);

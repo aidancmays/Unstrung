@@ -64,6 +64,17 @@ namespace Unstrung.Tests
             return surface;
         }
 
+        [TestCase(false)]
+        [TestCase(true)]
+        public void DistanceIsInTheHandsOwnUnitsWhateverItsSize(bool colliders)
+        {
+            Build(1);
+            root.transform.localScale = Vector3.one * 0.5f;
+            var surface = Hold(PrimitiveType.Cube, Vector3.zero, Vector3.one * 0.1f, colliders);
+            Physics.SyncTransforms();
+            Assert.AreEqual(0.03f, surface.Distance(new Vector3(0.13f, 0f, 0f)), 1e-4f);
+        }
+
         [Test]
         public void DistanceIsSignedForMeshes()
         {

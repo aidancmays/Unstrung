@@ -131,7 +131,7 @@ namespace Unstrung.Tests
         [TestCase(3.9f, 0.6f)]
         public void LandsOnTheHeelAndPushesOffTheToe(float speed, float size)
         {
-            rig.FootScale = size;
+            rig.Size = size;
             rig.Treadmill = Vector3.forward * speed;
             Run(2f);
             float landed = 90f, left = -90f, ahead = 0f, deepest = 0f, flat = 0f, stood = 0f, before = 0f;

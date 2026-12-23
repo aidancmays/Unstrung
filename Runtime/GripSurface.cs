@@ -6,6 +6,7 @@ namespace Unstrung
     /// <summary>
     /// What a hand closes on: the drawn meshes or the colliders of something held, near the hand, in the hand's own
     /// space (palm down -Y, fingers +Z). Fill it for the pose the hand will hold at, then ask for distances.
+    /// A hand of another size has its scale in the matrix it is given; everything stays in the hand's own units.
     /// Meshes that can't be read at runtime count as their bounding box.
     /// </summary>
     public sealed class GripSurface
@@ -27,6 +28,7 @@ namespace Unstrung
         readonly List<Vector3> vertices = new List<Vector3>();
         readonly List<int> indices = new List<int>();
         Matrix4x4 toWorld = Matrix4x4.identity;
+        float handSize = 1f;
 
         public bool IsEmpty => count == 0 && colliders.Count == 0;
         public int TriangleCount => count;
@@ -81,6 +83,7 @@ namespace Unstrung
         public void AddColliders(IReadOnlyList<Collider> held, Matrix4x4 hand)
         {
             toWorld = hand;
+            handSize = Mathf.Max(1e-4f, hand.lossyScale.x);
             if (held == null) return;
             for (int i = 0; i < held.Count; i++)
             {
@@ -172,7 +175,7 @@ namespace Unstrung
                     var c = colliders[i];
                     if (c == null) continue;
                     Vector3 on = Physics.ClosestPoint(world, c, c.transform.position, c.transform.rotation);
-                    best = Mathf.Min(best, (world - on).magnitude);
+                    best = Mathf.Min(best, (world - on).magnitude / handSize);
                 }
             }
             return best;
