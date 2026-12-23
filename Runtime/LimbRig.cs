@@ -72,6 +72,27 @@ namespace Unstrung
         [Tooltip("Furthest a hand on a goal reaches from the body.")]
         [Min(0f)] [SerializeField] float maxReach = 1.2f;
 
+        [Header("Gait")]
+        [Tooltip("Walk and run in even strides, each foot with its own time on the ground and in the air. Off = a foot only steps "
+            + "once it has fallen behind (what crawling and standing about always do).")]
+        [SerializeField] bool strides = true;
+        [Tooltip("Metres covered by one full stride (two steps): this much, plus this much per m/s. A stance whose Step Distance "
+            + "isn't 0.28 takes longer or shorter ones in proportion.")]
+        [SerializeField] Vector2 strideLength = new Vector2(0.55f, 0.44f);
+        [Tooltip("Metres a full run adds to a stride.")]
+        [Min(0f)] [SerializeField] float runStride = 0.25f;
+        [Tooltip("Speeds (m/s) at which a walk starts to turn into a run, and at which it is one.")]
+        [SerializeField] Vector2 runSpeeds = new Vector2(2.6f, 3.6f);
+        [Tooltip("Share of a stride each foot spends on the ground, walking and running. Under 0.5 both feet are off the ground "
+            + "between steps.")]
+        [SerializeField] Vector2 onGround = new Vector2(0.58f, 0.35f);
+        [Tooltip("Times the stance's Step Height a foot lifts, walking and running (running, it kicks up behind).")]
+        [SerializeField] Vector2 strideLift = new Vector2(0.7f, 2.2f);
+        [Tooltip("Degrees the heel comes up behind as a foot leaves the ground, walking and running.")]
+        [SerializeField] Vector2 heelKick = new Vector2(8f, 50f);
+        [Tooltip("Times the stance's Bob the body rises and falls: over the standing leg walking, between steps running.")]
+        [SerializeField] Vector2 strideBob = new Vector2(0.7f, 1.5f);
+
         [Header("Bob")]
         [Tooltip("Scales every stance's View Bob and View Sway (0 = no bob at all).")]
         [Min(0f)] [SerializeField] float bobScale = 1f;
@@ -107,6 +128,8 @@ namespace Unstrung
             public float t;
             public bool stepping;
             public bool grounded;
+            public bool catching; // finishing a step of its own before it joins the stride
+            public float start;   // how far into its swing the stride took it over
         }
 
         struct Goal
@@ -141,6 +164,19 @@ namespace Unstrung
         float bobSpeed;
         float bobPhase;
         Vector3 viewBobOffset;
+        bool striding;
+        float strideWeight, run, contact = 0.58f, strideMetres = 1f, strideRise;
+        Vector3 bodyBase, headBase;
+        readonly float[] kicks = new float[2];
+
+        /// <summary>
+        /// Where the weight is: -1 over the left foot to 1 over the right, swinging smoothly from one to the other in a stride.
+        /// 0 standing still.
+        /// </summary>
+        public float Balance { get; private set; }
+
+        /// <summary>0 walking, 1 in a full run (both feet leave the ground between steps).</summary>
+        public float Running => run * strideWeight;
 
         /// <summary>
         /// The walking bob for a first-person view, in the aim's space (x side, y up): put the camera here. Zero when
@@ -404,8 +440,10 @@ namespace Unstrung
             Vector3 up = Frame.up;
             float speed = Vector3.ProjectOnPlane(velocity, up).magnitude;
             float stride = LimbMath.Stride(speed, fullStrideSpeed);
+            airborne = !snap && !GroundWithin(Frame.position, up, airborneHeight);
+            UpdateStride(speed, dt, snap);
             // Arms and bob keep time with the feet: a faster run is longer steps, not more of them.
-            if (feet[0].stepping != feet[1].stepping)
+            if (!striding && feet[0].stepping != feet[1].stepping)
             {
                 ref Limb step = ref feet[feet[0].stepping ? 0 : 1];
                 phase = LimbMath.FollowPhase(phase, LimbMath.StepPhase(step.side, step.t), 4f * dt);
@@ -417,7 +455,6 @@ namespace Unstrung
             // Feet, then hands planted as paws (their pose is kept up to date even while they float, so crawling
             // starts from where they are).
             float stepTime = Mathf.Max(0.05f, current.stepTime);
-            airborne = !snap && !GroundWithin(Frame.position, up, airborneHeight);
 
             // The view's walking bob: its own smooth phase (from a low-passed speed, not the feet's steps), one dip every other
             // footstep and a sway over two dips, its strength eased in and out, none in the air.
@@ -428,14 +465,16 @@ namespace Unstrung
             Vector3 bobTarget = LimbMath.Bob(bobPhase, current.viewBob, current.viewSway) * bobStrength;
             viewBobOffset = snap ? bobTarget : Vector3.Lerp(viewBobOffset, bobTarget, LimbMath.Ease(12f, dt));
             // The body and head dip after each footfall and sway over the foot that stands, in time with the body's bob.
-            Vector3 modelBob = Frame.TransformVector(LimbMath.Bob(Mathf.Repeat(phase - 0.125f, 1f) * 2f, current.viewBob, current.viewSway) * (bobStrength * 0.8f));
+            Vector3 modelBob = Frame.TransformVector(LimbMath.Bob(Mathf.Repeat(phase - 0.125f, 1f) * 2f, current.viewBob, current.viewSway) * (bobStrength * 0.8f * (1f - strideWeight)))
+                + Frame.right * (Balance * strideWeight * current.viewSway * bobStrength * 0.8f);
+            bob *= 1f - strideWeight;
             StepPair(feet, false, current.foot, current.foot.y, current.stepDistance, current.stepHeight, stepTime, up, dt, snap);
             StepPair(paws, true, current.hand, 0.04f, current.stepDistance * 0.8f, current.stepHeight * 0.8f, stepTime * 0.9f, up, dt, snap);
             for (int i = 0; i < 2; i++)
                 if (feet[i].part != null)
                 {
                     // Tipped about the toe or heel, so what touches the ground stays put.
-                    Quaternion tilt = Quaternion.Euler(footTilt[i].x, 0f, footTilt[i].y);
+                    Quaternion tilt = Quaternion.Euler(footTilt[i].x + kicks[i], 0f, footTilt[i].y);
                     Vector3 edge = new Vector3(0f, 0f, footTilt[i].z);
                     feet[i].part.SetPositionAndRotation(feet[i].planted + feet[i].rotation * (edge - tilt * edge), feet[i].rotation * tilt);
                 }
@@ -450,7 +489,8 @@ namespace Unstrung
                 Vector3 bodyTarget = Frame.TransformPoint(new Vector3(0f, current.bodyHeight, current.bodyForward)) + up * bob + modelBob * 0.7f;
                 Quaternion bodyRotation = Frame.rotation * Quaternion.Euler(current.bodyPitch + leanPitch, 0f, leanRoll);
                 float k = snap ? 1f : LimbMath.Ease(bodyFollow, dt);
-                bodyRest = Vector3.Lerp(bodyRest, bodyTarget, k);
+                bodyBase = Vector3.Lerp(bodyBase, bodyTarget, k);
+                bodyRest = bodyBase + up * strideRise; // not eased: it must stay in time with the feet
                 bodyRestRotation = Quaternion.Slerp(bodyRestRotation, bodyRotation, k);
                 pivot = bodyRest + bodyRestRotation * offsetPivot;
                 body.SetPositionAndRotation(Offset(bodyRest, pivot), offsetTurn * bodyRestRotation);
@@ -471,7 +511,8 @@ namespace Unstrung
                 Quaternion headRotation = Frame.rotation
                     * Quaternion.Euler(aimPitch * current.aimFollow + current.headPitch, aimYaw * current.aimFollow, 0f);
                 float k = snap ? 1f : LimbMath.Ease(headFollow, dt);
-                headRest = Vector3.Lerp(headRest, headTarget, k);
+                headBase = Vector3.Lerp(headBase, headTarget, k);
+                headRest = headBase + up * (strideRise * 0.8f);
                 head.SetPositionAndRotation(body != null ? Offset(headRest, pivot) : headRest, Quaternion.Slerp(head.rotation, headRotation, k));
             }
 
@@ -522,6 +563,71 @@ namespace Unstrung
             }
         }
 
+        // The stride: one phase for both feet, the arms and the body, moved on by the ground covered.
+        void UpdateStride(float speed, float dt, bool snap)
+        {
+            bool can = strides && !snap && !airborne && current.handsOnGround < 0.01f;
+            bool now = can && speed > (striding ? 0.2f : 0.35f);
+            run = Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(runSpeeds.x, runSpeeds.y, speed));
+            contact = Mathf.Clamp(Mathf.Lerp(onGround.x, onGround.y, run), 0.1f, 0.9f);
+            Vector3 way = Frame.InverseTransformDirection(velocity);
+            strideMetres = LimbMath.StrideLength(speed, strideLength.x, strideLength.y, run * runStride, way) * Mathf.Max(0.1f, current.stepDistance / 0.28f);
+            if (now && !striding)
+            {
+                // Set off on whichever foot is further behind.
+                int first = Vector3.Dot(feet[0].planted - feet[1].planted, velocity) < 0f ? Left : Right;
+                phase = Mathf.Repeat(LimbMath.StepPhase(first, 1f) + contact, 1f);
+                for (int i = 0; i < 2; i++) feet[i].catching = feet[i].stepping;
+            }
+            else if (now) phase = Mathf.Repeat(phase + speed * dt / strideMetres, 1f);
+            striding = now;
+            strideWeight = snap ? 0f : Mathf.MoveTowards(strideWeight, now ? 1f : 0f, dt * 5f);
+            // Walking, the body is highest over the standing leg; running, it is lowest there and flies between steps.
+            float over = phase - 0.25f - contact * 0.5f;
+            strideRise = Mathf.Cos(over * Mathf.PI * 4f) * Mathf.Lerp(strideBob.x, -strideBob.y, run) * current.bob * Mathf.Clamp01(speed / 1.2f) * strideWeight;
+            float target = striding ? Mathf.Cos(over * Mathf.PI * 2f) : FootLift(Left) - FootLift(Right);
+            Balance = snap ? 0f : Mathf.Lerp(Balance, target, LimbMath.Ease(25f, dt));
+        }
+
+        // One foot of a stride: still on the ground for its share of it, then up and through to where the body will be.
+        void Stride(ref Limb limb, int i, Vector3 rest, float lift, Vector3 up)
+        {
+            float t = LimbMath.SwingTime(phase, limb.side, contact);
+            if (t < 0f)
+            {
+                kicks[i] = 0f;
+                if (!limb.stepping) return;
+                limb.stepping = false;
+                limb.planted = limb.to;
+                limb.rotation = Frame.rotation;
+                Planted?.Invoke(limb.planted, LimbMath.FlatDistance(limb.from, limb.to, up), false);
+                return;
+            }
+            if (!limb.stepping)
+            {
+                limb.stepping = true;
+                limb.start = t < 0.9f ? t : 0f;
+                limb.from = limb.planted;
+                limb.fromRotation = limb.rotation;
+            }
+            limb.t = Mathf.Clamp01((t - limb.start) / (1f - limb.start));
+            // It lands half its time on the ground ahead of the body, wherever the body is by then (a run lands closer in and pushes off further back).
+            Vector3 way = Vector3.ProjectOnPlane(velocity, up).normalized;
+            Vector3 ahead = way * (strideMetres * ((1f - t) * (1f - contact) + contact * Mathf.Lerp(0.5f, 0.4f, run)));
+            Vector3 to = Home(rest, limb.side, lift, up, ahead, out bool found);
+            if (!found)
+            {
+                // Nothing to stand on there (a ledge): level with the ground here.
+                Vector3 here = Home(rest, limb.side, lift, up, Vector3.zero, out _);
+                to += up * Vector3.Dot(here - to, up);
+            }
+            limb.to = to;
+            float high = current.stepHeight * Mathf.Lerp(strideLift.x, strideLift.y, run);
+            limb.planted = LimbMath.StridePoint(limb.from, limb.to, limb.t, high, run, up);
+            limb.rotation = Quaternion.Slerp(limb.fromRotation, Frame.rotation, limb.t);
+            kicks[i] = Mathf.Lerp(heelKick.x, heelKick.y, run) * LimbMath.EarlyArc(limb.t, 1f) * Mathf.Clamp01(Vector3.Dot(way, Frame.forward));
+        }
+
         Vector3 Offset(Vector3 point, Vector3 pivot) => pivot + offsetTurn * (point - pivot) + offsetShift;
 
         void StepPair(Limb[] pair, bool paw, Vector3 rest, float lift, float stepDistance, float stepHeight, float stepTime, Vector3 up, float dt, bool snap)
@@ -558,17 +664,26 @@ namespace Unstrung
                     limb.planted = Vector3.Lerp(limb.planted, hang, LimbMath.Ease(14f, dt));
                     limb.rotation = Quaternion.Slerp(limb.rotation, Frame.rotation, LimbMath.Ease(12f, dt));
                     limb.grounded = false;
+                    if (!paw) kicks[i] = 0f;
                     continue;
                 }
                 if (!limb.grounded)
                 {
                     // Landing: step down from where it hangs to its place on the ground, no snap.
                     limb.grounded = true;
+                    limb.catching = true;
                     limb.stepping = true;
                     limb.t = 0f;
                     limb.from = limb.planted;
                     limb.fromRotation = limb.rotation;
                 }
+                if (!paw && striding && !(limb.catching && limb.stepping))
+                {
+                    limb.catching = false;
+                    Stride(ref limb, i, rest, lift, up);
+                    continue;
+                }
+                if (!paw) kicks[i] = Mathf.MoveTowards(kicks[i], 0f, dt * 300f);
                 if (!limb.stepping && stepper == limb.side)
                 {
                     limb.stepping = true;

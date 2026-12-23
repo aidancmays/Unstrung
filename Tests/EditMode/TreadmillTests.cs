@@ -141,5 +141,42 @@ namespace Unstrung.Tests
             }
             Assert.That(steps, Is.EqualTo(onTheSpot).Within(1));
         }
+
+        [TestCase(1.4f, false, 2.8f)]
+        [TestCase(2.4f, false, 3.3f)]
+        [TestCase(3.9f, true, 3.6f)]
+        public void WalksWithAFootDownAndRunsWithBothOffTheGround(float speed, bool flies, float mostStepsPerSecond)
+        {
+            Run(0.5f);
+            Vector3 at = Vector3.zero;
+            float slid = 0f, flight = 0f;
+            Vector3[] last = new Vector3[2];
+            bool[] down = new bool[2];
+            for (int i = 0; i < 360; i++)
+            {
+                character.transform.position += Vector3.forward * (speed * Dt);
+                if (character.transform.position.z > Place.z + 8f)
+                    ground.transform.position = new Vector3(Place.x, ground.transform.position.y, character.transform.position.z);
+                Physics.SyncTransforms();
+                rig.Advance(Dt);
+                if (i == 60) steps = 0;
+                if (i < 60) continue;
+                bool any = false;
+                for (int f = 0; f < 2; f++)
+                {
+                    int side = f == 0 ? LimbRig.Left : LimbRig.Right;
+                    bool stands = rig.FootLift(side) <= 0f;
+                    if (stands && down[f]) slid = Mathf.Max(slid, (rig.FootRest(side) - last[f]).magnitude);
+                    down[f] = stands;
+                    last[f] = rig.FootRest(side);
+                    any |= stands;
+                }
+                if (!any) flight += Dt;
+            }
+            Assert.That(slid, Is.LessThan(0.001f), "a standing foot stays put");
+            Assert.That(steps / 5f, Is.InRange(1.5f, mostStepsPerSecond), "steps a second");
+            if (flies) Assert.That(flight, Is.GreaterThan(0.8f), "seconds off the ground in 5");
+            else Assert.That(flight, Is.Zero, "never leaves the ground");
+        }
     }
 }

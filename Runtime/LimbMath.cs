@@ -33,6 +33,41 @@ namespace Unstrung
             return Vector3.Lerp(from, to, eased) + up * (StepArc(t) * height);
         }
 
+        /// <summary>As <see cref="StepArc"/>, but highest sooner the nearer <paramref name="early"/> is to 1.</summary>
+        public static float EarlyArc(float t, float early) => StepArc(Mathf.Pow(Mathf.Clamp01(t), Mathf.Lerp(1f, 0.6f, early)));
+
+        /// <summary>A foot swinging through in a stride; running (1) it comes up high behind, walking (0) it passes low.</summary>
+        public static Vector3 StridePoint(Vector3 from, Vector3 to, float t, float height, float run, Vector3 up)
+        {
+            t = Mathf.Clamp01(t);
+            float eased = t * t * (3f - 2f * t);
+            return Vector3.Lerp(from, to, eased) + up * (EarlyArc(t, run) * height);
+        }
+
+        /// <summary>
+        /// How far a foot is through its swing (0..1) at a stride phase, or -1 while it stands. It lands where
+        /// <see cref="StepPhase"/> says and stands for <paramref name="contact"/> of the stride.
+        /// </summary>
+        public static float SwingTime(float phase, int side, float contact)
+        {
+            float since = Mathf.Repeat(phase - (side > 0 ? 0.25f : 0.75f), 1f);
+            return since < contact ? -1f : (since - contact) / (1f - contact);
+        }
+
+        /// <summary>
+        /// Metres a full stride covers: longer the faster, shorter going backwards (<paramref name="way"/>, in the character's
+        /// space) and shorter still sideways, where the legs would cross.
+        /// </summary>
+        public static float StrideLength(float speed, float still, float perSpeed, float extra, Vector3 way)
+        {
+            float length = still + perSpeed * speed + extra;
+            way.y = 0f;
+            if (way.sqrMagnitude < 1e-6f) return Mathf.Max(0.1f, length);
+            way.Normalize();
+            float share = Mathf.Lerp(way.z < 0f ? 0.75f : 1f, 0.5f, way.x * way.x);
+            return Mathf.Max(0.1f, length * share);
+        }
+
         /// <summary>Distance between two points ignoring height along <paramref name="up"/>.</summary>
         public static float FlatDistance(Vector3 a, Vector3 b, Vector3 up) => Vector3.ProjectOnPlane(a - b, up).magnitude;
 

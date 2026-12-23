@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.13.0
+
+- `LimbRig` walks and runs in strides: each foot stands still for its share of the stride and swings through for the rest,
+  longer steps the faster it goes. In a run both feet leave the ground between steps and the heels kick up behind. The body is
+  highest over the standing leg in a walk and between steps in a run. Under Gait on the component; Strides off = as before.
+  Crawling, turning on the spot and stopping still use the old steps.
+- `LimbRig.Balance` (which foot the weight is over) and `Running`.
+
 ## 0.12.0
 
 - `LimbRig.HandFrame` and `ViewHand`: View Hands can be placed from a frame of your own (the chest) instead of the aim.
