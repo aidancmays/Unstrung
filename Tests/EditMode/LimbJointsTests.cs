@@ -128,6 +128,33 @@ namespace Unstrung.Tests
         }
 
         [Test]
+        public void AFootOnlyTipsAndComesInWhenToldTo()
+        {
+            var overlay = character.AddComponent<LimbOverlay>();
+            overlay.Weight = 1f;
+            overlay.Set(LimbPart.RightFoot, new Vector3(0f, 0.5f, 1.2f), Quaternion.identity);
+            void Step()
+            {
+                rig.Advance(Dt);
+                overlay.Apply();
+                joints.Solve();
+            }
+            float OffKnee()
+            {
+                LimbPose leg = joints.Leg(LimbRig.Right);
+                return Vector3.Angle(rig.RightFoot.up, leg.mid - leg.end);
+            }
+            Step();
+            Assert.That(joints.Leg(LimbRig.Right).stretch, Is.GreaterThan(1.2f), "as far as it is sent");
+            Assert.That(OffKnee(), Is.GreaterThan(45f), "and as it is turned");
+            joints.AnkleRange = new Vector2(25f, 30f);
+            joints.FootReach = 1f;
+            for (int i = 0; i < 40; i++) Step();
+            Assert.That(joints.Leg(LimbRig.Right).stretch, Is.LessThan(1.03f));
+            Assert.That(OffKnee(), Is.LessThan(33f));
+        }
+
+        [Test]
         public void SwitchedOffItLeavesTheBodyAlone()
         {
             joints.Connected = 0f;

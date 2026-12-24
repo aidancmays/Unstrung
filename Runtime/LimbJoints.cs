@@ -39,6 +39,11 @@ namespace Unstrung
         [Tooltip("Knees and elbows stay at least this far above the lowest of their limb's part and root (they swing out to the side instead).")]
         [Min(0f)] [SerializeField] float clearance = 0.04f;
 
+        [Tooltip("Degrees the shin can lean forward and back over the foot before the foot tips with it. 0 = a foot is never turned.")]
+        [SerializeField] Vector2 ankleRange;
+        [Tooltip("Times the leg's length a foot can be from the hip before it is drawn in. 0 = as far as it likes.")]
+        [Min(0f)] [SerializeField] float footReach;
+
         [Header("Body")]
         [Tooltip("How much the body moves with its hidden arms and legs. 0 = not at all.")]
         [Range(0f, 1f)] [SerializeField] float connected = 1f;
@@ -81,9 +86,28 @@ namespace Unstrung
             set => legLength = Mathf.Max(0.01f, value);
         }
 
+        /// <summary>
+        /// Degrees the shin can lean forward (x) and back (y) over the foot. Further than that the foot tips with it, about the
+        /// toe or heel, so that it always points at a knee it could hang from. Zero = feet are never turned.
+        /// </summary>
+        public Vector2 AnkleRange
+        {
+            get => ankleRange;
+            set => ankleRange = Vector2.Max(Vector2.zero, value);
+        }
+
+        /// <summary>Times the leg's length a foot can be from the hip before it is drawn in. 0 = as far as it likes.</summary>
+        public float FootReach
+        {
+            get => footReach;
+            set => footReach = Mathf.Max(0f, value);
+        }
+
         LimbRig rig;
         readonly LimbPose[] arms = new LimbPose[2], legs = new LimbPose[2];
         readonly Vector3[] bends = new Vector3[4];
+        readonly Quaternion[] shinTips = { Quaternion.identity, Quaternion.identity };
+        float lastDt;
 
         /// <summary>One arm (Left or Right) as of the last frame, in world space.</summary>
         public LimbPose Arm(int side) => arms[side < 0 ? 0 : 1];
@@ -100,6 +124,7 @@ namespace Unstrung
         void OnDisable()
         {
             lean = shift = Vector3.zero;
+            lastDt = 0f;
             if (rig == null) return;
             rig.SetBodyOffset(Vector3.zero, Quaternion.identity, Vector3.zero);
             for (int i = 0; i < 2; i++)
@@ -117,6 +142,7 @@ namespace Unstrung
         {
             if (rig == null) rig = GetComponent<LimbRig>();
             if (rig.Body == null) return;
+            lastDt = dt;
             Quaternion facing = rig.BodyRestRotation, toBody = Quaternion.Inverse(facing);
             Vector3 up = rig.Frame.up, hips = new Vector3(0f, hip.y, hip.z);
             Vector3 torque = Vector3.zero, reach = Vector3.zero, over = Vector3.zero;
@@ -184,21 +210,87 @@ namespace Unstrung
             for (int i = 0; i < 2; i++)
             {
                 int side = i == 0 ? LimbRig.Left : LimbRig.Right;
-                arms[i] = Limb(i, side, i == 0 ? rig.LeftHand : rig.RightHand, shoulder, wrist, upperArm * rig.Size, forearm * rig.Size, elbowPole);
-                legs[i] = Limb(2 + i, side, i == 0 ? rig.LeftFoot : rig.RightFoot, hip, ankle, thigh * legLength * rig.Size, shin * legLength * rig.Size, kneePole);
+                arms[i] = Limb(i, side, i == 0 ? rig.LeftHand : rig.RightHand, shoulder, wrist, upperArm * rig.Size, forearm * rig.Size, rig.Body.rotation * LimbMath.Side(elbowPole, side));
+                legs[i] = Leg(i, side, i == 0 ? rig.LeftFoot : rig.RightFoot);
             }
         }
 
-        LimbPose Limb(int index, int side, Transform part, Vector3 rootAt, Vector3 endAt, float upper, float lower, Vector3 pole)
+        LimbPose Leg(int i, int side, Transform foot)
+        {
+            float upper = thigh * legLength * rig.Size, lower = shin * legLength * rig.Size;
+            LimbPose leg = Limb(2 + i, side, foot, hip, ankle, upper, lower, KneeWay(side), Kneel(side));
+            if (foot == null) return leg;
+            if (footReach > 0f && leg.stretch > footReach)
+            {
+                foot.position += (leg.root - leg.end) * (1f - footReach / leg.stretch);
+                leg = Limb(2 + i, side, foot, hip, ankle, upper, lower, KneeWay(side), Kneel(side));
+            }
+            if (ankleRange == Vector2.zero) return leg;
+            // Tipping the foot moves the ankle and so the knee a little; twice is close enough.
+            Vector3 at = foot.position;
+            Quaternion flat = foot.rotation, tip = Quaternion.identity;
+            for (int pass = 0; pass < 2; pass++)
+            {
+                Quaternion more = TipWithShin(foot, leg);
+                if (more == Quaternion.identity) break;
+                tip *= more;
+                Place(foot, at, flat, tip);
+                leg = Limb(2 + i, side, foot, hip, ankle, upper, lower, KneeWay(side), Kneel(side));
+            }
+            // Eased, so a foot swinging through under a low body doesn't snap round.
+            if (lastDt > 0f) tip = Quaternion.Slerp(shinTips[i], tip, LimbMath.Ease(TipRate, lastDt));
+            shinTips[i] = tip;
+            Place(foot, at, flat, tip);
+            leg = Limb(2 + i, side, foot, hip, ankle, upper, lower, KneeWay(side), Kneel(side));
+            return leg;
+        }
+
+        const float TipRate = 30f, SoleHalfWidth = 0.045f, ToeTip = 0.035f, KneeHalfWidth = 0.07f;
+
+        // Which way a knee points: ahead of the body, but not down into the ground because the body leans over it. Lying
+        // down, ahead of the body is the ground, and the leg swings out to the side from there.
+        Vector3 KneeWay(int side)
+        {
+            Vector3 way = rig.Body.rotation * LimbMath.Side(kneePole, side), up = rig.Frame.up;
+            return way - up * (Mathf.Min(0f, Vector3.Dot(way, up)) * Upright);
+        }
+
+        // 1 = on its feet, however far it leans, 0 = lying down.
+        float Upright => Mathf.InverseLerp(0.35f, 0.7f, Vector3.Dot(rig.Body.up, rig.Frame.up));
+
+        // How low a knee may go: on its feet, down to the ground the foot stands on, below an ankle that is up on its toe.
+        float Kneel(int side) =>
+            Vector3.Dot(rig.FootRest(side), rig.Frame.up) + KneeHalfWidth * rig.Size + (1f - Upright);
+
+        // How much further a foot must turn, in its own space, after a shin that leans further over it than an ankle bends.
+        Quaternion TipWithShin(Transform foot, in LimbPose leg)
+        {
+            Vector3 shinWay = foot.InverseTransformDirection(leg.mid - leg.end);
+            float angle = Vector3.Angle(Vector3.up, shinWay);
+            Vector3 lean = new Vector3(shinWay.x, 0f, shinWay.z).normalized;
+            // Between straight ahead or back and straight sideways the range goes smoothly; an ankle hardly bends sideways.
+            float range = Mathf.Lerp(Mathf.Min(ankleRange.x, ankleRange.y) * 0.5f, lean.z > 0f ? ankleRange.x : ankleRange.y, lean.z * lean.z);
+            return angle - range < 0.5f ? Quaternion.identity : Quaternion.AngleAxis(angle - range, Vector3.Cross(Vector3.up, lean));
+        }
+
+        // Tips a foot about the edge of the sole it tips over, so what touches the ground stays there.
+        void Place(Transform foot, Vector3 at, Quaternion flat, Quaternion tip)
+        {
+            Vector3 up = tip * Vector3.up, lean = new Vector3(up.x, 0f, up.z).normalized;
+            Vector3 edge = new Vector3(lean.x * SoleHalfWidth, 0f, Mathf.Lerp(heelToe.x, heelToe.y, 0.5f + lean.z * 0.5f) + ToeTip * Mathf.Max(0f, lean.z));
+            foot.SetPositionAndRotation(at + flat * Vector3.Scale(edge - tip * edge, foot.lossyScale), flat * tip);
+        }
+
+        LimbPose Limb(int index, int side, Transform part, Vector3 rootAt, Vector3 endAt, float upper, float lower, Vector3 pole, float lowest = float.MaxValue)
         {
             if (part == null) return default;
             Transform body = rig.Body;
             Vector3 up = rig.Frame.up;
             Vector3 root = body.TransformPoint(LimbMath.Side(rootAt, side));
             Vector3 end = part.TransformPoint(LimbMath.Side(endAt, side));
-            Vector3 bend = body.rotation * LimbMath.Side(pole, side);
             float floor = Mathf.Min(Vector3.Dot(root, up), Vector3.Dot(end, up)) + clearance;
-            LimbPose pose = LimbSolver.Solve(root, end, upper, lower, bend, bends[index], rig.Frame.right * side, up, floor);
+            floor = Mathf.Min(floor, lowest);
+            LimbPose pose = LimbSolver.Solve(root, end, upper, lower, pole, bends[index], rig.Frame.right * side, up, floor);
             bends[index] = pose.bend;
             return pose;
         }

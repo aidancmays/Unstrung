@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.17.0
+
+- `LimbJoints.AnkleRange`: a foot tips with a shin that leans further over it than an ankle bends, about its toe, heel or side,
+  so feet point at a knee they could hang from. `LimbJoints.FootReach`: feet further away than the leg is long are drawn in.
+  Both are off unless set.
+- Knees of a body that leans over (crouching) point ahead and may go down near the ground, where they swung out to the side.
+
 ## 0.16.0
 
 - `LimbTrack`: keys for one part (moved and turned from its place, and a number for whatever the game wants), played smoothly

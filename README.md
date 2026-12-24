@@ -39,6 +39,9 @@ after the rig has moved them. With Connected above 0 the body turns, leans and s
 feet still go as far as they are sent. Read `Arm(side)` and `Leg(side)` to turn a sleeve or a thigh, or
 to drive a skinned mesh. Set the shoulder, hip and bone lengths to suit the character (gizmos show them when selected).
 
+Set Ankle Range and Foot Reach to keep the feet believable too: a foot then tips with a shin that leans further over it
+than an ankle bends, and one sent further away than the leg is long is drawn in. Both are off at 0.
+
 ## Networking
 
 The rig only reads the root's movement, the aim and the stance, so in a networked game sync those (a transform and
