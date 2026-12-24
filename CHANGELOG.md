@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.18.0
+
+- `LimbJoints.SetSleeves`: sleeve ends turn about the wrist to point up the hidden forearm while the hand stays as it is, as far as
+  `SleeveRange` lets them.
+- A hidden elbow eases straight like the knee.
+
 ## 0.17.1
 ### Fixed
 - Legs no longer jitter: a hidden knee eases into a straight leg instead of snapping, a foot eases into the end of its Foot Reach,

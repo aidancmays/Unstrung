@@ -103,6 +103,29 @@ namespace Unstrung
             set => footReach = Mathf.Max(0f, value);
         }
 
+        /// <summary>
+        /// Sleeve ends on a hand (Left or Right): they turn about the wrist to point up the forearm, while the hand stays as it
+        /// is. The way they are turned when given is straight on the hand (its -Z up the arm). Null = none.
+        /// </summary>
+        public void SetSleeves(int side, Transform[] sleeves)
+        {
+            int i = side < 0 ? 0 : 1;
+            TurnSleeves(i, Quaternion.identity);
+            this.sleeves[i] = sleeves ?? System.Array.Empty<Transform>();
+            sleeveRests[i] = System.Array.ConvertAll(this.sleeves[i], s => new Pose(s.localPosition, s.localRotation));
+        }
+
+        /// <summary>Degrees a sleeve turns with the forearm all the way, and the most it turns however far the wrist bends.</summary>
+        public Vector2 SleeveRange { get; set; } = FreeSleeves;
+
+        /// <summary>What <see cref="SleeveRange"/> is unless set.</summary>
+        public static readonly Vector2 FreeSleeves = new Vector2(35f, 55f);
+
+        readonly Transform[][] sleeves = { System.Array.Empty<Transform>(), System.Array.Empty<Transform>() };
+        readonly Pose[][] sleeveRests = { System.Array.Empty<Pose>(), System.Array.Empty<Pose>() };
+
+        const float Straightening = 0.05f; // share of a limb's length over which its elbow or knee eases straight
+
         LimbRig rig;
         readonly LimbPose[] arms = new LimbPose[2], legs = new LimbPose[2];
         readonly Vector3[] bends = new Vector3[4];
@@ -129,6 +152,7 @@ namespace Unstrung
             rig.SetBodyOffset(Vector3.zero, Quaternion.identity, Vector3.zero);
             for (int i = 0; i < 2; i++)
             {
+                TurnSleeves(i, Quaternion.identity);
                 tips[i] = Vector2.zero;
                 rig.SetFootTilt(i == 0 ? LimbRig.Left : LimbRig.Right, 0f, 0f, 0f);
             }
@@ -212,6 +236,33 @@ namespace Unstrung
                 int side = i == 0 ? LimbRig.Left : LimbRig.Right;
                 arms[i] = Limb(i, side, i == 0 ? rig.LeftHand : rig.RightHand, shoulder, wrist, upperArm * rig.Size, forearm * rig.Size, rig.Body.rotation * LimbMath.Side(elbowPole, side));
                 legs[i] = Leg(i, side, i == 0 ? rig.LeftFoot : rig.RightFoot);
+                if (sleeves[i].Length > 0) TurnSleeves(i, SleeveTurn(i == 0 ? rig.LeftHand : rig.RightHand, arms[i]));
+            }
+        }
+
+        Quaternion SleeveTurn(Transform hand, in LimbPose arm)
+        {
+            if (hand == null || connected <= 0f) return Quaternion.identity;
+            Vector3 upArm = hand.InverseTransformDirection(arm.mid - arm.end);
+            float angle = Vector3.Angle(Vector3.back, upArm);
+            Vector3 axis = Vector3.Cross(Vector3.back, upArm);
+            if (axis.sqrMagnitude < 1e-10f) return Quaternion.identity;
+            float turn = angle, free = SleeveRange.x, more = SleeveRange.y - free;
+            if (turn > free) turn = more <= 0f ? free : free + Soft(turn - free, more);
+            // A hand folded right back on its arm has no one way to turn; it goes back to straight before that.
+            turn *= 1f - Mathf.SmoothStep(0f, 1f, Mathf.InverseLerp(120f, 175f, angle));
+            return Quaternion.AngleAxis(turn * connected, axis);
+        }
+
+        void TurnSleeves(int i, Quaternion turn)
+        {
+            // A little up the arm from the wrist, where the end of the hand stays inside the sleeve however far it turns.
+            Vector3 about = LimbMath.Side(wrist, i == 0 ? LimbRig.Left : LimbRig.Right) + Vector3.back * 0.022f;
+            for (int s = 0; s < sleeves[i].Length; s++)
+            {
+                if (sleeves[i][s] == null) continue;
+                Pose rest = sleeveRests[i][s];
+                sleeves[i][s].SetLocalPositionAndRotation(about + turn * (rest.position - about), turn * rest.rotation);
             }
         }
 
@@ -248,7 +299,7 @@ namespace Unstrung
             return leg;
         }
 
-        const float KneeSoft = 0.05f, ReachSoft = 0.04f, TipRate = 30f, SoleHalfWidth = 0.045f, ToeTip = 0.035f, KneeHalfWidth = 0.07f;
+        const float ReachSoft = 0.04f, TipRate = 30f, SoleHalfWidth = 0.045f, ToeTip = 0.035f, KneeHalfWidth = 0.07f;
 
         // Which way a knee points: ahead of the body, but not down into the ground because the body leans over it. Lying
         // down, ahead of the body is the ground, and the leg swings out to the side from there.
@@ -293,7 +344,7 @@ namespace Unstrung
             Vector3 end = part.TransformPoint(LimbMath.Side(endAt, side));
             float floor = Mathf.Min(Vector3.Dot(root, up), Vector3.Dot(end, up)) + clearance;
             floor = Mathf.Min(floor, lowest);
-            LimbPose pose = LimbSolver.Solve(root, end, upper, lower, pole, bends[index], rig.Frame.right * side, up, floor, index < 2 ? 0f : KneeSoft);
+            LimbPose pose = LimbSolver.Solve(root, end, upper, lower, pole, bends[index], rig.Frame.right * side, up, floor, Straightening);
             bends[index] = pose.bend;
             return pose;
         }
