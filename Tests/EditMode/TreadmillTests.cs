@@ -117,6 +117,60 @@ namespace Unstrung.Tests
             Assert.That(rig.Velocity.magnitude, Is.LessThan(0.01f));
         }
 
+        [TestCase(1f, 0f)]
+        [TestCase(-1f, 0f)]
+        [TestCase(0.7f, 0.7f)]
+        [TestCase(-0.7f, -0.7f)]
+        public void SteppingSidewaysTheFeetNeverMeetAndTheArmsHardlySwing(float x, float z)
+        {
+            float rest = rig.RightFoot.position.x - rig.LeftFoot.position.x;
+            rig.Treadmill = new Vector3(x, 0f, z) * 2.4f;
+            Run(1f);
+            float near = float.MaxValue, back = float.MaxValue, ahead = float.MinValue;
+            for (int i = 0; i < 300; i++)
+            {
+                rig.Advance(Dt);
+                Vector3 apart = rig.RightFoot.position - rig.LeftFoot.position;
+                if (z == 0f) Assert.That(apart.x, Is.GreaterThan(0f), "the feet never cross");
+                apart.y = 0f;
+                near = Mathf.Min(near, apart.magnitude);
+                back = Mathf.Min(back, rig.RightHand.position.z);
+                ahead = Mathf.Max(ahead, rig.RightHand.position.z);
+            }
+            Assert.That(near, Is.GreaterThan(rest * 0.8f), "nor touch");
+            if (z == 0f) Assert.That(ahead - back, Is.LessThan(0.1f), "arms");
+        }
+
+        [Test]
+        public void TheFeetKeepClearOfEachOtherWhileTheDirectionChanges()
+        {
+            float rest = rig.RightFoot.position.x - rig.LeftFoot.position.x;
+            for (int i = 0; i < 900; i++)
+            {
+                rig.Treadmill = Quaternion.Euler(0f, i * 1.3f, 0f) * Vector3.forward * 2.4f;
+                rig.Advance(Dt);
+                Vector3 apart = rig.RightFoot.position - rig.LeftFoot.position;
+                apart.y = 0f;
+                Assert.That(apart.magnitude, Is.GreaterThan(rest * 0.6f), $"frame {i}");
+            }
+        }
+
+        [Test]
+        public void AFootNeverJumpsWhenTheDirectionChanges([Values(0, 20, 40, 60)] int late)
+        {
+            Vector3[] ways = { Vector3.forward, Vector3.right, Vector3.left, Vector3.back, Vector3.right, Vector3.forward, Vector3.left };
+            Vector3 velocity = Vector3.zero, before = rig.RightFoot.position;
+            for (int i = 0; i < 100 * ways.Length; i++)
+            {
+                velocity = Vector3.Lerp(velocity, ways[(i + late) / 100 % ways.Length] * 2.4f, 1f - Mathf.Exp(-12f * Dt));
+                rig.Treadmill = velocity;
+                rig.Advance(Dt);
+                // A long step swings at up to about 10 m/s; a foot thrown to its place went at 20 and more.
+                Assert.That((rig.RightFoot.position - before).magnitude, Is.LessThan(12f * Dt), $"frame {i}");
+                before = rig.RightFoot.position;
+            }
+        }
+
         [TestCase(2.4f)]
         [TestCase(3.9f)]
         public void TheBodyDipsOnceAndAnArmSwingsForwardForEachFootstep(float speed)

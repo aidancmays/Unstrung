@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.19.0
+
+- Stepping sideways is its own step: the leading foot opens and the other closes up behind it, so the feet never pass through
+  each other. The arms hardly swing then, and swing further in a run than in a walk.
+- Changing direction or stopping in mid-step no longer throws a foot to its place, and the feet go round each other.
+- `LimbJoints.SetSleeves` and `SleeveRange` are gone: sleeve ends stay part of the hand.
+
 ## 0.18.0
 
 - `LimbJoints.SetSleeves`: sleeve ends turn about the wrist to point up the hidden forearm while the hand stays as it is, as far as

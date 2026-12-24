@@ -139,6 +139,7 @@ namespace Unstrung
 
         struct Limb
         {
+            public Vector3 aside; // how far a foot in the air goes out of its way to keep clear of the other one
             public Transform part;
             public int side;
             public Vector3 planted;
@@ -349,7 +350,10 @@ namespace Unstrung
         /// </summary>
         public Vector3 HandSwing(int side) => LimbMath.CarriedSwing(-side * armSwing) * ViewHandSwing;
 
+        readonly float[] follow = new float[2]; // how much sooner than half a stride each foot steps
+        Vector3 heading; // the way the feet reach
         float armSwing;
+        float sideways; // how much of the way it goes is to the side, squared: -1 left .. 1 right
 
         /// <summary>0..1: free hands float in front of the aim instead of at the body's sides (first person).</summary>
         public float ViewHands
@@ -568,7 +572,8 @@ namespace Unstrung
             }
 
             // Hands.
-            float swing = Mathf.Sin(phase * twoPi) * current.handSwing * stride;
+            // Arms swing further in a run, and hardly at all going sideways, where there is nothing to swing against.
+            float swing = Mathf.Sin(phase * twoPi) * current.handSwing * stride * (1f + 0.5f * run) * (1f - 0.85f * Mathf.Abs(sideways) * strideWeight);
             armSwing = swing;
             Transform handFrame = HandFrame != null ? HandFrame : aim;
             Vector3 bodyCentre = body != null ? bodyRest : Frame.TransformPoint(new Vector3(0f, current.bodyHeight, 0f));
@@ -629,6 +634,8 @@ namespace Unstrung
             {
                 // Set off on whichever foot is further behind.
                 int first = Vector3.Dot(feet[0].planted - feet[1].planted, velocity) < 0f ? Left : Right;
+                // To the side, the leading foot opens.
+                if (!crawling && Mathf.Abs(way.x) > Mathf.Abs(way.z)) first = way.x > 0f ? Right : Left;
                 phase = Mathf.Repeat(LimbMath.StepPhase(first, 1f) + contact, 1f);
                 for (int i = 0; i < 2; i++)
                 {
@@ -637,27 +644,61 @@ namespace Unstrung
                 }
             }
             else if (now) phase = Mathf.Repeat(phase + speed * dt / strideMetres, 1f);
+            else if (striding)
+                for (int i = 0; i < 2; i++)
+                {
+                    // Stopped in mid-step: from where it is now, down to its place.
+                    BreakOff(ref feet[i]);
+                    BreakOff(ref paws[i]);
+                }
+            // Signed: + to the right. Eased, so that turning from ahead to sideways doesn't make a foot jump.
+            Vector3 flat = new Vector3(way.x, 0f, way.z).normalized;
+            float across = crawling || speed < 0.1f ? 0f : flat.x * Mathf.Abs(flat.x);
+            sideways = now && !striding ? across : Mathf.Lerp(sideways, across, LimbMath.Ease(8f, dt));
+            // Eased, so that turning right round doesn't throw a foot in the air from ahead of the body to behind it.
+            Vector3 onward = speed > 0.01f ? velocity.normalized : Vector3.zero;
+            heading = now && !striding ? onward : Vector3.Lerp(heading, onward, LimbMath.Ease(12f, dt));
+            for (int i = 0; i < 2; i++)
+            {
+                // The trailing foot of a side step follows sooner. Slower than the stride itself, so that a foot never goes back in its step.
+                float sooner = (i == 0 ? Left : Right) * sideways < 0f ? 0.5f - LimbMath.FollowStep(sideways) : 0f;
+                follow[i] = now && !striding ? sooner : Mathf.MoveTowards(follow[i], sooner, 0.35f * speed * dt / strideMetres);
+            }
             striding = now;
             strideWeight = snap ? 0f : Mathf.MoveTowards(strideWeight, now ? 1f : 0f, dt * 5f);
             // Walking, the body is highest over the standing leg; running, it is lowest there and flies between steps.
             float over = phase - 0.25f - contact * 0.5f;
-            strideRise = Mathf.Cos(over * Mathf.PI * 4f) * Mathf.Lerp(strideBob.x * (1f - 0.7f * Soft), -strideBob.y, run) * current.bob * Mathf.Clamp01(speed / 1.2f) * strideWeight;
-            float target = striding ? Mathf.Cos(over * Mathf.PI * 2f) : FootLift(Left) - FootLift(Right);
+            strideRise = Mathf.Cos(over * Mathf.PI * 4f) * Mathf.Lerp(strideBob.x * (1f - 0.7f * Soft), -strideBob.y, run) * current.bob * Mathf.Clamp01(speed / 1.2f) * strideWeight * (1f - 0.6f * Mathf.Abs(sideways));
+            float target = striding ? Mathf.Cos(over * Mathf.PI * 2f) * (1f - 0.7f * Mathf.Abs(sideways)) : FootLift(Left) - FootLift(Right);
             Balance = snap ? 0f : Mathf.Lerp(Balance, target, LimbMath.Ease(25f, dt));
+        }
+
+        static void BreakOff(ref Limb limb)
+        {
+            if (!limb.stepping || limb.catching) return;
+            limb.from = limb.planted;
+            limb.fromRotation = limb.rotation;
+            limb.t = 0f;
         }
 
         // How careful a step is now; a run never is.
         float Soft => current.softStep * (1f - run);
 
         // One foot (or, crawling, one hand: it goes with the opposite foot) of a stride: still on the ground for its share of it, then up and through to where the body will be.
-        void Stride(ref Limb limb, int i, bool paw, Vector3 rest, float lift, float speed, Vector3 up)
+        void Stride(ref Limb limb, int i, bool paw, Vector3 rest, float lift, float speed, Vector3 up, float dt)
         {
             int beat = paw ? -limb.side : limb.side;
-            float t = LimbMath.SwingTime(phase, beat, contact);
+            float at = phase, hip = rest.x;
+            if (!crawling)
+            {
+                at += follow[i];
+                rest.x = LimbMath.StepWidth(rest.x, Frame.InverseTransformDirection(velocity), strideMetres);
+            }
+            float t = LimbMath.SwingTime(at, beat, contact);
             Vector3 way = Vector3.ProjectOnPlane(velocity, up).normalized;
             // Backwards it lands on the toe and leaves from the heel, less of both; sideways it stays flat.
             float ahead01 = Vector3.Dot(way, Frame.forward);
-            float stand = LimbMath.StandTime(phase, beat, contact);
+            float stand = LimbMath.StandTime(at, beat, contact);
             // Crawling, a leg straightens from the toe as it pushes.
             if (crawling && !paw) rolls[i] = 9f * Mathf.Cos(Mathf.PI * (t < 0f ? 1f + stand : t));
             else if (!paw) rolls[i] = LimbMath.FootRoll(stand, t, Mathf.Lerp(heelStrike.x, heelStrike.y, run) * (1f - 0.7f * Soft),
@@ -675,13 +716,21 @@ namespace Unstrung
             if (!limb.stepping)
             {
                 limb.stepping = true;
-                limb.start = t < 0.9f ? t : 0f;
+                limb.start = t;
+                limb.aside = Vector3.zero;
                 limb.from = limb.planted;
                 limb.fromRotation = limb.rotation;
+                if (t > 0.6f)
+                {
+                    // Too late to join this swing: it takes a step of its own instead of being thrown there.
+                    limb.catching = true;
+                    limb.t = 0f;
+                    return;
+                }
             }
             limb.t = Mathf.Clamp01((t - limb.start) / (1f - limb.start));
             // It lands half its time on the ground ahead of the body, wherever the body is by then (a run lands closer in and pushes off further back).
-            Vector3 ahead = way * (strideMetres * ((1f - t) * (1f - contact) + contact * Mathf.Lerp(0.5f, 0.38f, run)));
+            Vector3 ahead = Vector3.ProjectOnPlane(heading, up) * (strideMetres * ((1f - t) * (1f - contact) + contact * Mathf.Lerp(0.5f, 0.38f, run)));
             Vector3 to = Home(rest, limb.side, lift, up, ahead, out bool found);
             if (!found)
             {
@@ -689,9 +738,14 @@ namespace Unstrung
                 Vector3 here = Home(rest, limb.side, lift, up, Vector3.zero, out _);
                 to += up * Vector3.Dot(here - to, up);
             }
-            limb.to = to;
+            // Turning into another direction in mid-step, a foot goes round the other one.
+            float clear = crawling ? 0f : 2f * hip * 0.85f * size;
+            Vector3 other = feet[1 - i].planted, outward = Frame.right * limb.side;
             float high = current.stepHeight * (crawling ? paw ? crawlLift.x : crawlLift.y : Mathf.Lerp(strideLift.x, strideLift.y, run));
-            limb.planted = LimbMath.StridePoint(limb.from, limb.to, limb.t, high, run, up);
+            Vector3 point = LimbMath.StridePoint(limb.from, to, limb.t, high, run, up);
+            limb.aside = Vector3.Lerp(limb.aside, LimbMath.KeepApart(point, other, clear, outward, up) - point, LimbMath.Ease(45f, dt));
+            limb.to = to + limb.aside;
+            limb.planted = point + limb.aside;
             limb.rotation = Quaternion.Slerp(limb.fromRotation, Frame.rotation, limb.t);
         }
 
@@ -747,7 +801,7 @@ namespace Unstrung
                 if ((!paw || crawling) && striding && !(limb.catching && limb.stepping))
                 {
                     limb.catching = false;
-                    Stride(ref limb, i, paw, rest, lift, Vector3.ProjectOnPlane(velocity, up).magnitude, up);
+                    Stride(ref limb, i, paw, rest, lift, Vector3.ProjectOnPlane(velocity, up).magnitude, up, dt);
                     continue;
                 }
                 if (!paw) rolls[i] = Mathf.MoveTowards(rolls[i], 0f, dt * 300f);

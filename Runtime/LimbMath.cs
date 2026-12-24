@@ -81,8 +81,42 @@ namespace Unstrung
         }
 
         /// <summary>
+        /// Share of a stride by which the second foot lands after the first. Half ahead or back; a side step's trailing foot closes up
+        /// right after the leading one, so the two never have to pass. <paramref name="sideways"/>: 0 = ahead or back, 1 = straight to the side.
+        /// </summary>
+        public static float FollowStep(float sideways) => Mathf.Lerp(0.5f, 0.2f, Mathf.Abs(sideways));
+
+        /// <summary>
+        /// How far from the middle a foot steps so that it keeps clear of the other one, moving <paramref name="way"/> (in the
+        /// character's space) in strides of <paramref name="stride"/> metres. At rest it is <paramref name="rest"/> out.
+        /// </summary>
+        public static float StepWidth(float rest, Vector3 way, float stride)
+        {
+            way.y = 0f;
+            if (way.sqrMagnitude < 1e-6f) return rest;
+            way.Normalize();
+            float across = Mathf.Abs(way.x), closing = 0.5f * stride * across * FollowStep(across * across);
+            // Diagonally the feet pass each other at an angle; straight to the side they only close up.
+            return Mathf.Min(rest / Mathf.Max(0.01f, Mathf.Abs(way.z)), rest + closing);
+        }
+
+        /// <summary>
+        /// <paramref name="foot"/> moved along the ground so that it is at least <paramref name="clear"/> metres from
+        /// <paramref name="other"/>, going round it on the <paramref name="outward"/> side.
+        /// </summary>
+        public static Vector3 KeepApart(Vector3 foot, Vector3 other, float clear, Vector3 outward, Vector3 up)
+        {
+            Vector3 apart = Vector3.ProjectOnPlane(foot - other, up);
+            float distance = apart.magnitude;
+            if (distance >= clear) return foot;
+            // Leaning outward, so that a foot heading straight over the other one doesn't flip from one side of it to the other.
+            Vector3 way = apart + outward * (0.5f * (clear - distance));
+            return foot - apart + (way.sqrMagnitude > 1e-8f ? way.normalized : outward) * clear;
+        }
+
+        /// <summary>
         /// Metres a full stride covers: longer the faster, shorter going backwards (<paramref name="way"/>, in the character's
-        /// space) and shorter still sideways, where the legs would cross.
+        /// space) and shorter still sideways.
         /// </summary>
         public static float StrideLength(float speed, float still, float perSpeed, float extra, Vector3 way)
         {
@@ -90,7 +124,7 @@ namespace Unstrung
             way.y = 0f;
             if (way.sqrMagnitude < 1e-6f) return Mathf.Max(0.1f, length);
             way.Normalize();
-            float share = Mathf.Lerp(way.z < 0f ? 0.75f : 1f, 0.5f, way.x * way.x);
+            float share = Mathf.Lerp(way.z < 0f ? 0.75f : 1f, 0.6f, way.x * way.x);
             return Mathf.Max(0.1f, length * share);
         }
 
