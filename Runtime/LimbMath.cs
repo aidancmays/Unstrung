@@ -33,8 +33,12 @@ namespace Unstrung
             return Vector3.Lerp(from, to, eased) + up * (StepArc(t) * height);
         }
 
-        /// <summary>As <see cref="StepArc"/>, but highest sooner the nearer <paramref name="early"/> is to 1.</summary>
-        public static float EarlyArc(float t, float early) => StepArc(Mathf.Pow(Mathf.Clamp01(t), Mathf.Lerp(1f, 0.6f, early)));
+        /// <summary>As <see cref="StepArc"/>, but it leaves the ground gently, and is highest sooner the nearer <paramref name="early"/> is to 1.</summary>
+        public static float EarlyArc(float t, float early)
+        {
+            t = Mathf.Clamp01(t);
+            return StepArc(Mathf.Lerp(t, t * (2f - t), early)) * Mathf.SmoothStep(0f, 1f, t / Mathf.Lerp(0.12f, 0.25f, early));
+        }
 
         /// <summary>A foot swinging through in a stride; running (1) it comes up high behind, walking (0) it passes low.</summary>
         public static Vector3 StridePoint(Vector3 from, Vector3 to, float t, float height, float run, Vector3 up)

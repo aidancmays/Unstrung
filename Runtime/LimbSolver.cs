@@ -22,8 +22,10 @@ namespace Unstrung
         /// <param name="last">Which way it pointed last frame, for when the limb lies along the pole. Zero = none.</param>
         /// <param name="outward">The way it swings instead when it would go through the floor.</param>
         /// <param name="floor">Height along <paramref name="up"/> the joint stays above, where it can.</param>
+        /// <param name="soft">Share of its length over which the limb eases into being straight, so that the joint doesn't snap
+        /// in and out as the end passes the limb's full reach. It then keeps a slight bend. 0 = off.</param>
         public static LimbPose Solve(Vector3 root, Vector3 end, float upper, float lower, Vector3 pole, Vector3 last,
-            Vector3 outward, Vector3 up, float floor)
+            Vector3 outward, Vector3 up, float floor, float soft = 0f)
         {
             Vector3 line = end - root;
             float distance = line.magnitude;
@@ -40,12 +42,15 @@ namespace Unstrung
             bend.Normalize();
 
             float near = upper / length * distance, off = 0f;
-            if (stretch < 1f)
+            // Straightening, the last of the bend goes ever faster with the distance; softened, it never quite goes.
+            float bent = soft > 0f && stretch > 1f - soft ? 1f - soft * Mathf.Exp(-(stretch - 1f + soft) / soft) : stretch;
+            if (bent < 1f)
             {
                 // Closer than the bones can fold to, the joint sits as far out as the longer bone.
-                float reach = Mathf.Max(distance, Mathf.Abs(upper - lower) + 1e-4f);
+                float reach = Mathf.Max(bent * length, Mathf.Abs(upper - lower) + 1e-4f);
                 near = (reach * reach + upper * upper - lower * lower) / (2f * reach);
                 off = Mathf.Sqrt(Mathf.Max(0f, upper * upper - near * near));
+                if (bent < stretch) near *= stretch / bent;
             }
             Vector3 foot = root + along * near;
             if (off > 0f && Vector3.Dot(foot + bend * off, up) < floor)

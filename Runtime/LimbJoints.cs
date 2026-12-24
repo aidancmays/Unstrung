@@ -220,9 +220,12 @@ namespace Unstrung
             float upper = thigh * legLength * rig.Size, lower = shin * legLength * rig.Size;
             LimbPose leg = Limb(2 + i, side, foot, hip, ankle, upper, lower, KneeWay(side), Kneel(side));
             if (foot == null) return leg;
-            if (footReach > 0f && leg.stretch > footReach)
+            float free = footReach - ReachSoft;
+            if (footReach > 0f && leg.stretch > free)
             {
-                foot.position += (leg.root - leg.end) * (1f - footReach / leg.stretch);
+                // Eased over the last of the reach, so that a foot doesn't run into the end of its leg.
+                float reach = free + ReachSoft * (1f - Mathf.Exp((free - leg.stretch) / ReachSoft));
+                foot.position += (leg.root - leg.end) * (1f - reach / leg.stretch);
                 leg = Limb(2 + i, side, foot, hip, ankle, upper, lower, KneeWay(side), Kneel(side));
             }
             if (ankleRange == Vector2.zero) return leg;
@@ -245,7 +248,7 @@ namespace Unstrung
             return leg;
         }
 
-        const float TipRate = 30f, SoleHalfWidth = 0.045f, ToeTip = 0.035f, KneeHalfWidth = 0.07f;
+        const float KneeSoft = 0.05f, ReachSoft = 0.04f, TipRate = 30f, SoleHalfWidth = 0.045f, ToeTip = 0.035f, KneeHalfWidth = 0.07f;
 
         // Which way a knee points: ahead of the body, but not down into the ground because the body leans over it. Lying
         // down, ahead of the body is the ground, and the leg swings out to the side from there.
@@ -270,7 +273,7 @@ namespace Unstrung
             Vector3 lean = new Vector3(shinWay.x, 0f, shinWay.z).normalized;
             // Between straight ahead or back and straight sideways the range goes smoothly; an ankle hardly bends sideways.
             float range = Mathf.Lerp(Mathf.Min(ankleRange.x, ankleRange.y) * 0.5f, lean.z > 0f ? ankleRange.x : ankleRange.y, lean.z * lean.z);
-            return angle - range < 0.5f ? Quaternion.identity : Quaternion.AngleAxis(angle - range, Vector3.Cross(Vector3.up, lean));
+            return angle <= range ? Quaternion.identity : Quaternion.AngleAxis(angle - range, Vector3.Cross(Vector3.up, lean));
         }
 
         // Tips a foot about the edge of the sole it tips over, so what touches the ground stays there.
@@ -290,7 +293,7 @@ namespace Unstrung
             Vector3 end = part.TransformPoint(LimbMath.Side(endAt, side));
             float floor = Mathf.Min(Vector3.Dot(root, up), Vector3.Dot(end, up)) + clearance;
             floor = Mathf.Min(floor, lowest);
-            LimbPose pose = LimbSolver.Solve(root, end, upper, lower, pole, bends[index], rig.Frame.right * side, up, floor);
+            LimbPose pose = LimbSolver.Solve(root, end, upper, lower, pole, bends[index], rig.Frame.right * side, up, floor, index < 2 ? 0f : KneeSoft);
             bends[index] = pose.bend;
             return pose;
         }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.1
+### Fixed
+- Legs no longer jitter: a hidden knee eases into a straight leg instead of snapping, a foot eases into the end of its Foot Reach,
+  and a striding foot leaves the ground gently.
+- `LimbSolver.Solve` takes `soft`, the share of its length over which a limb eases into being straight.
+
 ## 0.17.0
 
 - `LimbJoints.AnkleRange`: a foot tips with a shin that leans further over it than an ankle bends, about its toe, heel or side,
