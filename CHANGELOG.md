@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.16.0
+
+- `LimbTrack`: keys for one part (moved and turned from its place, and a number for whatever the game wants), played smoothly
+  from one to the next without swinging past them, once or looped.
+- `LimbOverlay`: moves a rig's parts away from its pose for played animation. The body takes the head and hands along.
+
 ## 0.15.0
 
 - `LimbRig` crawls in strides too: each hand reaches as the opposite foot is drawn up, both feet drag, and the chest rolls with
